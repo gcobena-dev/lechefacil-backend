@@ -112,3 +112,8 @@ class ScaleDeviceRecord:
             created_at=now,
             updated_at=now,
         )
+
+
+def weighing_changed(before: ScaleDeviceRecord, after: ScaleDeviceRecord) -> bool:
+    """The scale resent the record with another weight or shift."""
+    return Decimal(before.peso) != Decimal(after.peso) or before.shift != after.shift

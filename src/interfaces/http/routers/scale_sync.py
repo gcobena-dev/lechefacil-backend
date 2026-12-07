@@ -37,13 +37,19 @@ async def sync_records(
             content={"code": "DEVICE_AUTH_FAILED", "message": "Invalid or inactive device key"},
         )
 
-    from src.domain.models.scale_device_record import ScaleDeviceRecord
+    from src.domain.models.scale_device_record import ScaleDeviceRecord, weighing_changed
 
     batch_id = uuid4()
 
     # Find existing records by (device_record_id, fecha)
     incoming_ids = [r.id for r in payload.records]
     existing = await uow.scale_device_records.find_duplicates(device.id, incoming_ids)
+    before = {
+        rec.id: rec
+        for rec in await uow.scale_device_records.get_many(
+            device.tenant_id, device.id, list(existing.values())
+        )
+    }
 
     new_records: list[ScaleDeviceRecord] = []
     updated_count = 0
@@ -52,12 +58,20 @@ async def sync_records(
         key = (r.id, r.fecha)
         if key in existing:
             # Overwrite device-editable fields on the existing record
+            previous = before.get(existing[key])
             record = await uow.scale_device_records.update_from_device(
                 existing[key], peso=Decimal(r.peso), hora=r.hora, turno=r.turno
             )
             updated_count += 1
-            # A corrected weight of an imported record fixes its production.
-            if record and record.status == "imported" and record.milk_production_id:
+            # A corrected weight of an imported record fixes its production. A
+            # plain resend (same weight and shift) leaves it alone: it would
+            # undo any manual correction made to that production since.
+            if (
+                record
+                and record.status == "imported"
+                and record.milk_production_id
+                and (previous is None or weighing_changed(previous, record))
+            ):
                 productions_to_refresh.add(record.milk_production_id)
         else:
             new_records.append(

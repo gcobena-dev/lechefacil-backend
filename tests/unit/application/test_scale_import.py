@@ -250,3 +250,41 @@ async def test_imported_records_of_a_deleted_production_are_pending_again(scale_
         await uow.commit()
     remap = await _import(factory, device.id, mappings={rec.id: manual.id})
     assert [(i.status, i.animal_id) for i in remap.items] == [("rejected", manual.id)]
+
+
+async def test_resending_the_same_weight_keeps_manual_corrections(scale_farm):
+    from src.interfaces.http.routers.scale_sync import sync_records
+    from src.interfaces.http.schemas.scale_devices import ScaleSyncRequest
+
+    factory, device, cow, _, _ = scale_farm
+    rec = record("V-12", "6", rid=7, device=device.id)
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        await uow.scale_device_records.add_batch([rec])
+        await uow.commit()
+    out = await _import(factory, device.id)
+    pid = out.items[0].milk_production_id
+    # Corrected by hand afterwards.
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        await uow.milk_productions.update(TENANT, pid, {"input_quantity": Decimal("6.5")})
+        await uow.commit()
+
+    async def sync(peso, turno="AM"):
+        body = ScaleSyncRequest(
+            records=[
+                {
+                    "id": 7,
+                    "codigo": "V-12",
+                    "peso": peso,
+                    "fecha": rec.fecha,
+                    "hora": rec.hora,
+                    "turno": turno,
+                }
+            ]
+        )
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            await sync_records(body, x_device_key=device.api_key, uow=uow)
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            return (await uow.milk_productions.get(TENANT, pid)).input_quantity
+
+    assert await sync("6") == Decimal("6.5")  # plain resend: untouched
+    assert await sync("7") == Decimal("7")  # corrected weight: recomputed
