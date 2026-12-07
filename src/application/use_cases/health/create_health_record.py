@@ -24,6 +24,7 @@ class CreateHealthRecordInput:
     duration_days: int | None = None
     withdrawal_days: int | None = None
     recorded_by: UUID | None = None
+    protocol_id: UUID | None = None
 
 
 @dataclass
@@ -45,10 +46,23 @@ async def execute(
     animal = await uow.animals.get(tenant_id, payload.animal_id)
     if not animal:
         raise NotFound(f"Animal {payload.animal_id} not found")
+    if payload.protocol_id is not None:
+        await ensure_protocol(uow, tenant_id, payload.protocol_id)
 
-    record = HealthRecord.create(
+    created = await uow.health_records.add(build_record(tenant_id, payload.animal_id, payload))
+    return CreateHealthRecordOutput(health_record=created)
+
+
+async def ensure_protocol(uow: UnitOfWork, tenant_id: UUID, protocol_id: UUID) -> None:
+    if not await uow.health_protocols.get(tenant_id, protocol_id):
+        raise NotFound(f"Health protocol {protocol_id} not found")
+
+
+def build_record(tenant_id: UUID, animal_id: UUID, payload) -> HealthRecord:
+    """A new record for `animal_id` from the fields of `payload`."""
+    return HealthRecord.create(
         tenant_id=tenant_id,
-        animal_id=payload.animal_id,
+        animal_id=animal_id,
         event_type=payload.event_type,
         occurred_at=payload.occurred_at,
         veterinarian=payload.veterinarian,
@@ -63,7 +77,5 @@ async def execute(
             payload.occurred_at, payload.duration_days, payload.withdrawal_days
         ),
         recorded_by=payload.recorded_by,
+        protocol_id=payload.protocol_id,
     )
-
-    created = await uow.health_records.add(record)
-    return CreateHealthRecordOutput(health_record=created)

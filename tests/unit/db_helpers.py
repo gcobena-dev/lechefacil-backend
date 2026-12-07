@@ -26,6 +26,7 @@ from src.infrastructure.db.orm import (  # noqa: F401
     breed,
     buyer,
     device_token,
+    health_protocol,
     health_record,
     insemination,
     lactation,
@@ -42,6 +43,7 @@ from src.infrastructure.db.orm import (  # noqa: F401
     semen_inventory,
     sire_catalog,
     tenant_config,
+    udder_test,
     user,
 )
 from src.infrastructure.db.orm.animal import AnimalORM

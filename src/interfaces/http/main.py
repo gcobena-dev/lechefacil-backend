@@ -197,6 +197,12 @@ def create_app(
     api.include_router(animal_events.router)
     api.include_router(health_records.router)
     api.include_router(health_records.herd_router)
+    from src.interfaces.http.routers import health_protocols as health_protocols_router
+    from src.interfaces.http.routers import udder_tests as udder_tests_router
+
+    api.include_router(health_protocols_router.router)
+    api.include_router(udder_tests_router.router)
+    api.include_router(udder_tests_router.animal_router)
     api.include_router(lactations.router)
     api.include_router(animal_certificates.router)
     api.include_router(breeds.router)

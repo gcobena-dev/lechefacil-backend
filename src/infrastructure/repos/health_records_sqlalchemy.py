@@ -56,6 +56,7 @@ class HealthRecordsSQLAlchemyRepository:
             duration_days=orm.duration_days,
             withdrawal_days=orm.withdrawal_days,
             withdrawal_until=orm.withdrawal_until,
+            protocol_id=orm.protocol_id,
             deleted_at=orm.deleted_at,
             recorded_by=orm.recorded_by,
             created_at=orm.created_at,
@@ -79,6 +80,7 @@ class HealthRecordsSQLAlchemyRepository:
             duration_days=record.duration_days,
             withdrawal_days=record.withdrawal_days,
             withdrawal_until=record.withdrawal_until,
+            protocol_id=record.protocol_id,
             deleted_at=record.deleted_at,
             recorded_by=record.recorded_by,
             created_at=record.created_at,
@@ -108,6 +110,7 @@ class HealthRecordsSQLAlchemyRepository:
         orm.duration_days = record.duration_days
         orm.withdrawal_days = record.withdrawal_days
         orm.withdrawal_until = record.withdrawal_until
+        orm.protocol_id = record.protocol_id
         orm.updated_at = record.updated_at
         orm.version = record.version
 

@@ -49,6 +49,8 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         self.scale_devices = None
         self.scale_device_records = None
         self.access_requests = None
+        self.health_protocols = None
+        self.udder_tests = None
 
     async def __aenter__(self) -> UnitOfWork:
         self.session = self._session_factory()
@@ -69,6 +71,9 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         from src.infrastructure.repos.attachments_sqlalchemy import AttachmentsSQLAlchemyRepository
         from src.infrastructure.repos.breeds_sqlalchemy import BreedsSQLAlchemyRepository
         from src.infrastructure.repos.buyers_sqlalchemy import BuyersSQLAlchemyRepository
+        from src.infrastructure.repos.health_protocols_sqlalchemy import (
+            HealthProtocolsSQLAlchemyRepository,
+        )
         from src.infrastructure.repos.health_records_sqlalchemy import (
             HealthRecordsSQLAlchemyRepository,
         )
@@ -101,6 +106,9 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         from src.infrastructure.repos.tenant_config_sqlalchemy import (
             TenantConfigSQLAlchemyRepository,
         )
+        from src.infrastructure.repos.udder_tests_sqlalchemy import (
+            UdderTestsSQLAlchemyRepository,
+        )
         from src.infrastructure.repos.users_sqlalchemy import UsersSQLAlchemyRepository
 
         self.animals = AnimalsSQLAlchemyRepository(self.session)
@@ -127,6 +135,8 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         self.scale_devices = ScaleDevicesSQLAlchemyRepository(self.session)
         self.scale_device_records = ScaleDeviceRecordsSQLAlchemyRepository(self.session)
         self.access_requests = AccessRequestsSQLAlchemyRepository(self.session)
+        self.health_protocols = HealthProtocolsSQLAlchemyRepository(self.session)
+        self.udder_tests = UdderTestsSQLAlchemyRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:

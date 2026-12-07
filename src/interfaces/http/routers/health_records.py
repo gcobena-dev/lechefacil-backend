@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from src.application.errors import PermissionDenied
 from src.application.use_cases.health import (
+    bulk_create_health_records,
     create_health_record,
     delete_health_record,
     list_health_records,
@@ -17,6 +18,8 @@ from src.interfaces.http.deps import get_auth_context, get_uow
 from src.interfaces.http.schemas.health_records import (
     HealthEventTypeLiteral,
     HealthRecordAnimal,
+    HealthRecordBulkCreate,
+    HealthRecordBulkResponse,
     HealthRecordCreate,
     HealthRecordListResponse,
     HealthRecordResponse,
@@ -75,6 +78,43 @@ async def list_herd_health_records_endpoint(
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
+@herd_router.post(
+    "/bulk", response_model=HealthRecordBulkResponse, status_code=status.HTTP_201_CREATED
+)
+async def bulk_create_health_records_endpoint(
+    payload: HealthRecordBulkCreate,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    """The same health event for `animal_ids` and/or the active animals of `lot_id`."""
+    if not context.role.can_write_health():
+        raise PermissionDenied("Role not allowed to create health records")
+    event = create_health_record.CreateHealthRecordInput(
+        animal_id=None,  # type: ignore[arg-type]  (one per animal below)
+        event_type=payload.event_type,
+        occurred_at=payload.occurred_at,
+        veterinarian=payload.veterinarian,
+        cost=payload.cost,
+        notes=payload.notes,
+        vaccine_name=payload.vaccine_name,
+        next_dose_date=payload.next_dose_date,
+        medication=payload.medication,
+        duration_days=payload.duration_days,
+        withdrawal_days=payload.withdrawal_days,
+        recorded_by=context.user_id,
+        protocol_id=payload.protocol_id,
+    )
+    records = await bulk_create_health_records.execute(
+        uow,
+        context.tenant_id,
+        bulk_create_health_records.BulkHealthRecordsInput(
+            event=event, animal_ids=payload.animal_ids, lot_id=payload.lot_id
+        ),
+    )
+    await uow.commit()
+    return {"created": len(records), "items": records}
+
+
 @router.post("", response_model=HealthRecordResponse, status_code=status.HTTP_201_CREATED)
 async def create_health_record_endpoint(
     animal_id: UUID,
@@ -99,6 +139,7 @@ async def create_health_record_endpoint(
         duration_days=payload.duration_days,
         withdrawal_days=payload.withdrawal_days,
         recorded_by=context.user_id,
+        protocol_id=payload.protocol_id,
     )
 
     result = await create_health_record.execute(uow, context.tenant_id, input_data)

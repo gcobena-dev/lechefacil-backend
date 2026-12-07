@@ -50,6 +50,8 @@ class UnitOfWork(Protocol):
     semen_inventory: SemenInventorySQLAlchemyRepository
     inseminations: InseminationsSQLAlchemyRepository
     access_requests: AccessRequestsRepository
+    health_protocols: any
+    udder_tests: any
     # Domain events collected during the transaction
     events: list
 

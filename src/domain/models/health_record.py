@@ -67,6 +67,9 @@ class HealthRecord:
     withdrawal_days: int | None = None
     withdrawal_until: date | None = None
 
+    # Health protocol this record applies (optional)
+    protocol_id: UUID | None = None
+
     # Audit fields
     # Note: Attachments are stored in the 'attachments' table with owner_type='HEALTH_EVENT'
     recorded_by: UUID | None = None
@@ -92,6 +95,7 @@ class HealthRecord:
         withdrawal_days: int | None = None,
         withdrawal_until: date | None = None,
         recorded_by: UUID | None = None,
+        protocol_id: UUID | None = None,
     ) -> HealthRecord:
         now = datetime.now(UTC)
 
@@ -116,6 +120,7 @@ class HealthRecord:
             duration_days=duration_days,
             withdrawal_days=withdrawal_days,
             withdrawal_until=withdrawal_until,
+            protocol_id=protocol_id,
             recorded_by=recorded_by,
             created_at=now,
             updated_at=now,

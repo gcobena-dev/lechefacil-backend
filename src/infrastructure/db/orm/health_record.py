@@ -79,6 +79,9 @@ class HealthRecordORM(Base):
     withdrawal_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     withdrawal_until: Mapped[date | None] = mapped_column(Date, nullable=True)
 
+    # Health protocol this record applies (optional)
+    protocol_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+
     # Note: Attachments are in the 'attachments' table with
     # owner_type='HEALTH_EVENT' and owner_id=this.id
 

@@ -41,6 +41,8 @@ class HealthRecordCreate(BaseModel):
     # Days the milk must be discarded. Any event type may carry one; the
     # withdrawal ends on event day (+ duration_days) + withdrawal_days.
     withdrawal_days: int | None = Field(default=None, ge=0)
+    # Health protocol this record applies (optional)
+    protocol_id: UUID | None = None
 
     @field_validator("occurred_at")
     def ensure_aware_utc(cls, v: datetime) -> datetime:
@@ -48,6 +50,18 @@ class HealthRecordCreate(BaseModel):
         if v.tzinfo is None or v.tzinfo.utcoffset(v) is None:
             return v.replace(tzinfo=UTC)
         return v.astimezone(UTC)
+
+
+class HealthRecordBulkCreate(HealthRecordCreate):
+    """The same event for many animals: `animal_ids` and/or every active animal of `lot_id`."""
+
+    animal_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+    lot_id: UUID | None = None
+
+
+class HealthRecordBulkResponse(BaseModel):
+    created: int
+    items: list[HealthRecordResponse]
 
 
 class HealthRecordUpdate(BaseModel):
@@ -62,6 +76,7 @@ class HealthRecordUpdate(BaseModel):
     medication: str | None = None
     duration_days: int | None = Field(default=None, ge=0)
     withdrawal_days: int | None = Field(default=None, ge=0)
+    protocol_id: UUID | None = None
 
     @field_validator("occurred_at")
     def ensure_aware_utc(cls, v: datetime | None) -> datetime | None:
@@ -96,6 +111,7 @@ class HealthRecordResponse(BaseModel):
     duration_days: int | None
     withdrawal_days: int | None
     withdrawal_until: date | None
+    protocol_id: UUID | None = None
 
     # Audit
     recorded_by: UUID | None = None

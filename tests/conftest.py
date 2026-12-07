@@ -40,6 +40,7 @@ from src.infrastructure.db.orm import (  # noqa: F401
     attachment,
     breed,
     buyer,
+    health_protocol,
     health_record,
     insemination,
     lactation,
@@ -53,6 +54,7 @@ from src.infrastructure.db.orm import (  # noqa: F401
     semen_inventory,
     sire_catalog,
     tenant_config,
+    udder_test,
     user,
 )
 from src.infrastructure.db.orm.membership import MembershipORM

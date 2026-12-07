@@ -8,6 +8,7 @@ from uuid import UUID
 from src.application.errors import NotFound
 from src.application.interfaces.unit_of_work import UnitOfWork
 from src.application.patching import resolve_patch
+from src.application.use_cases.health.create_health_record import ensure_protocol
 from src.domain.models.health_record import HealthRecord
 
 #: Columns that may be blanked out. `occurred_at` is NOT NULL, so it is absent.
@@ -21,6 +22,7 @@ CLEARABLE_FIELDS = frozenset(
         "medication",
         "duration_days",
         "withdrawal_days",
+        "protocol_id",
     }
 )
 
@@ -40,6 +42,7 @@ class UpdateHealthRecordInput:
     medication: str | None = None
     duration_days: int | None = None
     withdrawal_days: int | None = None
+    protocol_id: UUID | None = None
     #: Field names the client actually sent. Without it a `null` meaning "clear
     #: this" is indistinguishable from a field that was simply left out.
     fields_set: frozenset[str] = frozenset()
@@ -63,6 +66,8 @@ async def execute(
         sent=payload.fields_set,
         nullable=CLEARABLE_FIELDS,
     )
+    if patch.get("protocol_id") is not None:
+        await ensure_protocol(uow, tenant_id, patch["protocol_id"])
     for name, value in patch.items():
         setattr(record, name, value)
 

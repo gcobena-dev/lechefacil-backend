@@ -36,6 +36,8 @@ from src.infrastructure.db.orm import (
     scale_device,  # noqa: F401
     scale_device_record,  # noqa: F401
     scheduled_alert_log,  # noqa: F401
+    health_protocol,  # noqa: F401
+    udder_test,  # noqa: F401
 )
 
 config = context.config
