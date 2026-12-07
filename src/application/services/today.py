@@ -98,6 +98,8 @@ HEAT_WINDOW = (18, 24)
 OPEN_DAYS = 60
 OPEN_DAYS_CRITICAL = 120
 PROTOCOL_AHEAD_DAYS = 7
+#: Vaccine doses due up to this many days ago and not given still show (overdue).
+OVERDUE_DOSE_DAYS = 60
 HEIFER_READY_MONTHS = 15
 SCALE_STALE = timedelta(hours=24)
 
@@ -374,7 +376,12 @@ def protocol_items(due, vaccinations, animals: dict[UUID, Animal], on_date: date
         items.append(
             _item(
                 animal,
-                f"{r.vaccine_name or 'Vacuna'} · próxima dosis el {_ddmm(r.next_dose_date)}",
+                f"{r.vaccine_name or 'Vacuna'} · "
+                + (
+                    f"dosis atrasada desde el {_ddmm(r.next_dose_date)}"
+                    if days < 0
+                    else f"próxima dosis el {_ddmm(r.next_dose_date)}"
+                ),
                 sev,
                 due_date=r.next_dose_date,
                 days=days,
@@ -559,9 +566,9 @@ async def build_today(uow, tenant_id: UUID, on_date: date, now: datetime | None 
 
 
 async def _pending_vaccine_doses(uow, tenant_id: UUID, on_date: date):
-    """Next doses due by D + 7 not given since (records without protocol)."""
+    """Next doses due in [D - 60, D + 7] not given since (records without protocol)."""
     upcoming = await uow.health_records.get_upcoming_vaccinations(
-        tenant_id, days_ahead=PROTOCOL_AHEAD_DAYS, on_date=on_date
+        tenant_id, days_ahead=PROTOCOL_AHEAD_DAYS, on_date=on_date, days_back=OVERDUE_DOSE_DAYS
     )
     upcoming = [r for r in upcoming if r.protocol_id is None]
     if not upcoming:

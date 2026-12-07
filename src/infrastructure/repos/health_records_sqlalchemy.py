@@ -164,20 +164,28 @@ class HealthRecordsSQLAlchemyRepository:
             orm.deleted_at = record.deleted_at
 
     async def get_upcoming_vaccinations(
-        self, tenant_id: UUID, days_ahead: int = 7, on_date: date | None = None
+        self,
+        tenant_id: UUID,
+        days_ahead: int = 7,
+        on_date: date | None = None,
+        days_back: int = 0,
     ) -> list[HealthRecord]:
-        """Vaccinations whose next dose falls in `on_date`..`on_date + days_ahead`."""
+        """Vaccinations whose next dose falls in `on_date - days_back`..`on_date + days_ahead`.
+
+        `days_back` > 0 also returns overdue doses (due before `on_date`).
+        """
         from datetime import timedelta
 
         today = on_date or local_today()
         future_date = today + timedelta(days=days_ahead)
+        since = today - timedelta(days=max(days_back, 0))
 
         stmt = (
             select(HealthRecordORM)
             .where(HealthRecordORM.tenant_id == tenant_id)
             .where(HealthRecordORM.event_type == "VACCINATION")
             .where(HealthRecordORM.next_dose_date.is_not(None))
-            .where(HealthRecordORM.next_dose_date >= today)
+            .where(HealthRecordORM.next_dose_date >= since)
             .where(HealthRecordORM.next_dose_date <= future_date)
             .where(HealthRecordORM.deleted_at.is_(None))
             .order_by(HealthRecordORM.next_dose_date)

@@ -4,8 +4,9 @@ Used by the dashboard (`/dashboard/alerts`, `/dashboard/vet-alerts`):
 
 - milk withdrawal: the animal's milk must not be sold until `until`;
 - treatment: a treatment whose duration covers the day;
-- vaccination: a next dose due within `days_ahead` days, unless the animal
-  has already been given that vaccine again since it was scheduled.
+- vaccination: a next dose due within `days_ahead` days or overdue (up to
+  `OVERDUE_DOSE_DAYS` days late), unless the animal has already been given that
+  vaccine again since it was scheduled.
 
 Animals that were deleted or left the herd (sold, dead, culled) are left out.
 """
@@ -21,6 +22,8 @@ from src.domain.models.health_record import HealthRecord
 from src.utils.datetime_tz import local_date
 
 KIND_ORDER = {"milk_withdrawal": 0, "treatment": 1, "vaccination": 2}
+#: Overdue doses older than this are taken as forgotten reminders and dropped.
+OVERDUE_DOSE_DAYS = 60
 
 
 @dataclass(slots=True)
@@ -47,7 +50,13 @@ class HealthAlert:
             return f"{self.animal_label} - Retiro de leche hasta {day}"
         if self.kind == "treatment":
             return f"{self.animal_label} - En tratamiento hasta {day}"
+        if self.overdue:
+            return f"{self.animal_label} - Vacuna atrasada desde el {day}"
         return f"{self.animal_label} - Vacuna pendiente el {day}"
+
+    @property
+    def overdue(self) -> bool:
+        return self.kind == "vaccination" and self.priority == "high"
 
     @property
     def title(self) -> str:
@@ -63,7 +72,8 @@ class HealthAlert:
         what = r.medication or r.vaccine_name or r.notes or r.event_type
         day = self.until.strftime("%d/%m/%Y")
         if self.kind == "vaccination":
-            return f"{r.vaccine_name or 'Vacuna'} - próxima dosis {day}"
+            label = "dosis atrasada desde" if self.overdue else "próxima dosis"
+            return f"{r.vaccine_name or 'Vacuna'} - {label} {day}"
         return f"Hasta {day} - {what}"
 
 
@@ -78,7 +88,7 @@ async def collect_health_alerts(
     withdrawals = await repo.get_active_withdrawals(tenant_id, on_date)
     treatments = await repo.get_ongoing_treatments(tenant_id, on_date)
     vaccinations = await repo.get_upcoming_vaccinations(
-        tenant_id, days_ahead=days_ahead, on_date=on_date
+        tenant_id, days_ahead=days_ahead, on_date=on_date, days_back=OVERDUE_DOSE_DAYS
     )
 
     animal_ids = {r.animal_id for r in [*withdrawals, *treatments, *vaccinations]}
@@ -125,7 +135,12 @@ async def collect_health_alerts(
             )
             if superseded:
                 continue
-            priority = "medium" if r.next_dose_date <= on_date + timedelta(days=1) else "low"
+            if r.next_dose_date < on_date:
+                priority = "high"  # overdue
+            elif r.next_dose_date <= on_date + timedelta(days=1):
+                priority = "medium"
+            else:
+                priority = "low"
             keep("vaccination", priority, r, r.next_dose_date, False)
 
     return sorted(best.values(), key=lambda a: (KIND_ORDER[a.kind], a.until, a.animal.tag))
