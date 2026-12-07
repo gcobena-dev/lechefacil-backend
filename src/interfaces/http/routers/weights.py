@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from src.application.errors import NotFound, PermissionDenied
+from src.application.errors import NotFound, PermissionDenied, ValidationError
 from src.application.services.weights import WeightStats, stats_by_animal, weight_stats
 from src.domain.models.animal_weight import AnimalWeight
 from src.infrastructure.auth.context import AuthContext
@@ -154,7 +154,13 @@ async def herd_weights(
     """Last weight and daily gain of each weighed animal (or of `animal_ids`)."""
     ids = None
     if animal_ids:
-        ids = [UUID(x.strip()) for x in animal_ids.split(",") if x.strip()]
+        try:
+            ids = [UUID(x.strip()) for x in animal_ids.split(",") if x.strip()]
+        except ValueError as exc:
+            raise ValidationError(
+                "animal_ids debe ser una lista de ids separados por coma",
+                details={"field": "animal_ids"},
+            ) from exc
     stats = stats_by_animal(await uow.animal_weights.list(context.tenant_id, animal_ids=ids))
     animals = await uow.animals.get_many(context.tenant_id, stats.keys()) if stats else {}
     items = [
