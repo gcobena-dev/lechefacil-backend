@@ -227,8 +227,22 @@ def test_whatsapp_text_format_and_limits():
         "milking_pending",
         [TodayItem(detail="x", tag=str(i), shift="AM", severity="warning") for i in range(4)],
     )
+    # At 06:00 the morning milking is always pending: left out of the text.
     text = format_daily_summary("F", D, D, [pending], None)
-    assert "• Mañana: 4 vacas sin registrar" in text
+    assert "Ordeño" not in text and text.endswith("Sin pendientes para hoy.")
+
+
+def test_whatsapp_calving_title_says_overdue_when_some_is_late():
+    soon = TodaySection("calving_soon", [TodayItem(detail="x", tag="1", days=5)])
+    assert "*Partos próximos (1)*" in format_daily_summary("F", D, D, [soon], None)
+    late = TodaySection(
+        "calving_soon",
+        [
+            TodayItem(detail="x", tag="1", days=5),
+            TodayItem(detail="y", tag="2", days=-3, severity="critical"),
+        ],
+    )
+    assert "*Partos próximos o atrasados (2)*" in format_daily_summary("F", D, D, [late], None)
 
 
 async def test_build_today_from_the_database(tmp_path):

@@ -86,7 +86,7 @@ async def get_daily_summary(
     uow=Depends(get_uow),
 ) -> DailySummaryResponse:
     """The day's sections in short plus a WhatsApp-ready text (Spanish)."""
-    from src.application.services.daily_summary import build_daily_summary
+    from src.application.services.daily_summary import build_daily_summary, summary_title
 
     on_date = date_param or local_today()
     summary = await build_daily_summary(uow, context.tenant_id, on_date)
@@ -102,7 +102,7 @@ async def get_daily_summary(
         sections=[
             DailySummarySection(
                 key=s.key,
-                title=s.title,
+                title=summary_title(s),
                 severity=s.severity,
                 count=s.count,
                 top=[_item_response(i) for i in s.items[:top]],

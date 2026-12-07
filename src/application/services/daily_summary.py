@@ -5,6 +5,11 @@ MAX_LINES lines. Animals are shown as `tag nombre`. Sections are listed
 worst severity first (in their usual order within a severity); each lists
 up to 3 animals, fewer when the message would get too long, and "y N más"
 when some are left out. Empty sections are skipped.
+
+The message goes out at 06:00, before the morning milking is recorded, so
+`milking_pending` is left out of the text (it stays in /dashboard/today).
+The calving section is titled "Partos próximos o atrasados" when some
+calving is already overdue.
 """
 
 from __future__ import annotations
@@ -13,10 +18,13 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from src.application.services.today import SEVERITY_ORDER, SHIFT_LABELS, TodaySection
+from src.application.services.today import SEVERITY_ORDER, TodaySection
 
 MAX_LINES = 25
 MAX_ITEMS_PER_SECTION = 3
+#: Sections never written in the WhatsApp text.
+TEXT_EXCLUDED = frozenset({"milking_pending"})
+CALVING_OVERDUE_TITLE = "Partos próximos o atrasados"
 
 
 @dataclass(slots=True)
@@ -47,19 +55,14 @@ def milk_line(m: MilkLine | None) -> str | None:
     return line
 
 
+def summary_title(section: TodaySection) -> str:
+    if section.key == "calving_soon" and any((i.days or 0) < 0 for i in section.items):
+        return CALVING_OVERDUE_TITLE
+    return section.title
+
+
 def _section_lines(section: TodaySection, max_items: int) -> list[str]:
-    head = f"*{section.title} ({section.count})*"
-    if section.key == "milking_pending":
-        # One line per shift: the herd-wide count matters, not each cow.
-        by_shift: dict[str, int] = {}
-        for item in section.items:
-            by_shift[item.shift or ""] = by_shift.get(item.shift or "", 0) + 1
-        lines = [head]
-        for shift, n in sorted(by_shift.items()):
-            label = SHIFT_LABELS.get(shift, shift)
-            lines.append(f"• {label}: {n} {'vaca' if n == 1 else 'vacas'} sin registrar")
-        return lines[: 1 + max(max_items, 1)]
-    lines = [head]
+    lines = [f"*{summary_title(section)} ({section.count})*"]
     shown = section.items[:max_items]
     for item in shown:
         lines.append(f"• {item.label} — {item.detail}")
@@ -84,7 +87,7 @@ def format_daily_summary(
     if ml:
         header.append(ml)
 
-    pending = [s for s in sections if s.count > 0]
+    pending = [s for s in sections if s.count > 0 and s.key not in TEXT_EXCLUDED]
     order = {s.key: i for i, s in enumerate(sections)}
     pending.sort(key=lambda s: (-SEVERITY_ORDER[s.severity], order[s.key]))
     if not pending:
