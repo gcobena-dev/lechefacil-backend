@@ -191,6 +191,64 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
 
+    async def link_to_new_lactation(
+        self,
+        tenant_id: UUID,
+        animal_id: UUID,
+        from_date: date,
+        new_lactation_id: UUID,
+        previous_lactation_id: UUID | None,
+    ) -> int:
+        """Move the animal's productions from `from_date` on into a new lactation.
+
+        Used when a calving is registered after milk of the new lactation was
+        already recorded: those rows had no lactation, or were linked to the
+        previous one while it was still open.
+        """
+        source = MilkProductionORM.lactation_id.is_(None)
+        if previous_lactation_id is not None:
+            source = source | (MilkProductionORM.lactation_id == previous_lactation_id)
+        stmt = (
+            update(MilkProductionORM)
+            .where(
+                MilkProductionORM.tenant_id == tenant_id,
+                MilkProductionORM.animal_id == animal_id,
+                MilkProductionORM.date >= from_date,
+                MilkProductionORM.deleted_at.is_(None),
+                source,
+            )
+            .values(lactation_id=new_lactation_id)
+        )
+        result = await self.session.execute(stmt)
+        return int(result.rowcount or 0)
+
+    async def relink_lactation(
+        self, tenant_id: UUID, from_lactation_id: UUID, to_lactation_id: UUID | None
+    ) -> int:
+        """Point every production of one lactation (deleted ones too) at another."""
+        stmt = (
+            update(MilkProductionORM)
+            .where(
+                MilkProductionORM.tenant_id == tenant_id,
+                MilkProductionORM.lactation_id == from_lactation_id,
+            )
+            .values(lactation_id=to_lactation_id)
+        )
+        result = await self.session.execute(stmt)
+        return int(result.rowcount or 0)
+
+    async def count_for_animal(self, tenant_id: UUID, animal_id: UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(MilkProductionORM)
+            .where(
+                MilkProductionORM.tenant_id == tenant_id,
+                MilkProductionORM.animal_id == animal_id,
+                MilkProductionORM.deleted_at.is_(None),
+            )
+        )
+        return int((await self.session.execute(stmt)).scalar_one() or 0)
+
     async def delete(self, tenant_id: UUID, production_id: UUID) -> bool:
         from sqlalchemy import func
 

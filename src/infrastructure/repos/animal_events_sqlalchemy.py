@@ -26,6 +26,10 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
             parent_event_id=orm.parent_event_id,
             new_status_id=orm.new_status_id,
             recorded_by=orm.recorded_by,
+            effects=orm.effects,
+            voided_at=orm.voided_at,
+            void_reason=orm.void_reason,
+            voided_by=orm.voided_by,
             created_at=orm.created_at,
             updated_at=orm.updated_at,
             version=orm.version,
@@ -42,6 +46,10 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
             parent_event_id=event.parent_event_id,
             new_status_id=event.new_status_id,
             recorded_by=event.recorded_by,
+            effects=event.effects,
+            voided_at=event.voided_at,
+            void_reason=event.void_reason,
+            voided_by=event.voided_by,
             created_at=event.created_at,
             updated_at=event.updated_at,
             version=event.version,
@@ -72,6 +80,10 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
         orm.data = event.data
         orm.parent_event_id = event.parent_event_id
         orm.new_status_id = event.new_status_id
+        orm.effects = event.effects
+        orm.voided_at = event.voided_at
+        orm.void_reason = event.void_reason
+        orm.voided_by = event.voided_by
         orm.updated_at = datetime.now(UTC)
         orm.version = event.version + 1
         await self.session.flush()
@@ -123,6 +135,20 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
         count = result.scalar_one()
         return int(count or 0)
 
+    async def last_active(self, tenant_id: UUID, animal_id: UUID) -> AnimalEvent | None:
+        """The animal's most recent event that has not been voided."""
+        stmt = (
+            select(AnimalEventORM)
+            .where(AnimalEventORM.tenant_id == tenant_id)
+            .where(AnimalEventORM.animal_id == animal_id)
+            .where(AnimalEventORM.voided_at.is_(None))
+            .order_by(AnimalEventORM.occurred_at.desc(), AnimalEventORM.created_at.desc())
+            .limit(1)
+        )
+        result = await self.session.execute(stmt)
+        orm = result.scalar_one_or_none()
+        return self._to_domain(orm) if orm else None
+
     async def last_of_type(
         self, tenant_id: UUID, animal_id: UUID, event_type: str
     ) -> AnimalEvent | None:
@@ -131,6 +157,7 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
             .where(AnimalEventORM.tenant_id == tenant_id)
             .where(AnimalEventORM.animal_id == animal_id)
             .where(AnimalEventORM.type == event_type)
+            .where(AnimalEventORM.voided_at.is_(None))
             .order_by(AnimalEventORM.occurred_at.desc())
             .limit(1)
         )

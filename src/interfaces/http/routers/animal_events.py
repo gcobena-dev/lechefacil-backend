@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 
 from src.application.events.dispatcher import dispatch_events
-from src.application.use_cases.animals import list_events, register_event
+from src.application.use_cases.animals import list_events, register_event, void_event
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
 from src.interfaces.http.schemas.animal_events import (
@@ -13,6 +13,8 @@ from src.interfaces.http.schemas.animal_events import (
     AnimalEventEffects,
     AnimalEventResponse,
     AnimalEventsListResponse,
+    AnimalEventVoidRequest,
+    AnimalEventVoidResponse,
 )
 
 router = APIRouter(tags=["animal-events"])
@@ -47,6 +49,7 @@ async def create_animal_event(
         type=payload.type,
         occurred_at=payload.occurred_at,
         data=payload.data,
+        recorded_by=context.user_id,
     )
 
     result = await register_event.execute(
@@ -116,4 +119,44 @@ async def get_animal_events(
         total=result.total,
         page=result.page,
         per_page=result.per_page,
+    )
+
+
+@router.post(
+    "/animals/{animal_id}/events/{event_id}/void",
+    response_model=AnimalEventVoidResponse,
+)
+async def void_animal_event(
+    animal_id: UUID,
+    event_id: UUID,
+    payload: AnimalEventVoidRequest,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> AnimalEventVoidResponse:
+    """Void the animal's last (non-voided) event and undo its effects.
+
+    ADMIN and MANAGER only. The event stays on the timeline with `voided_at`,
+    `void_reason` and `voided_by`.
+    """
+    result = await void_event.execute(
+        uow=uow,
+        tenant_id=context.tenant_id,
+        role=context.role,
+        actor_user_id=context.user_id,
+        payload=void_event.VoidEventInput(
+            animal_id=animal_id, event_id=event_id, reason=payload.reason
+        ),
+    )
+    status_code = None
+    if result.new_status_id:
+        async with uow:
+            animal_status = await uow.animal_statuses.get_by_id(result.new_status_id)
+            status_code = animal_status.code if animal_status else None
+    return AnimalEventVoidResponse(
+        event=AnimalEventResponse.model_validate(result.event),
+        reverted=result.reverted,
+        new_status_id=result.new_status_id,
+        new_status_code=status_code,
+        calf_removed=result.calf_removed,
+        calf_kept=result.calf_kept,
     )

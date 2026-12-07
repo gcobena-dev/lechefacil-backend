@@ -16,18 +16,32 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.infrastructure.db.base import Base
 from src.infrastructure.db.orm import (  # noqa: F401
+    access_request,
     animal,
+    animal_certificate,
     animal_event,
+    animal_parentage,
     animal_status,
+    attachment,
+    breed,
+    buyer,
+    device_token,
     health_record,
     insemination,
     lactation,
+    lot,
+    membership,
+    milk_delivery,
     milk_price,
     milk_production,
     notification,
+    one_time_token,
     scale_device,
     scale_device_record,
+    semen_inventory,
+    sire_catalog,
     tenant_config,
+    user,
 )
 from src.infrastructure.db.orm.animal import AnimalORM
 from src.infrastructure.db.orm.milk_production import MilkProductionORM
@@ -41,6 +55,16 @@ async def sqlite_session() -> AsyncIterator[AsyncSession]:
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
         yield session
+    await engine.dispose()
+
+
+@asynccontextmanager
+async def sqlite_session_factory(path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A file-backed SQLite session factory, for code that opens its own sessions."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
 
 

@@ -30,6 +30,10 @@ class AnimalEvent:
     parent_event_id: UUID | None = None
     new_status_id: UUID | None = None
     recorded_by: UUID | None = None
+    effects: dict | None = None
+    voided_at: datetime | None = None
+    void_reason: str | None = None
+    voided_by: UUID | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     version: int = 1
@@ -67,6 +71,15 @@ class AnimalEvent:
             updated_at=now,
             version=1,
         )
+
+    @property
+    def is_voided(self) -> bool:
+        return self.voided_at is not None
+
+    def void(self, reason: str, voided_by: UUID | None) -> None:
+        self.voided_at = datetime.now(UTC)
+        self.void_reason = reason
+        self.voided_by = voided_by
 
     def bump_version(self) -> None:
         self.version += 1

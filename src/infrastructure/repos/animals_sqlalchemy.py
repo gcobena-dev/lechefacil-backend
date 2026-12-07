@@ -438,6 +438,40 @@ class AnimalsSQLAlchemyRepository(AnimalRepository):
             raise InfrastructureError("Failed to delete animal") from exc
         return result.scalar_one_or_none() is not None
 
+    async def hard_delete_if_unreferenced(self, tenant_id: UUID, animal_id: UUID) -> bool:
+        """Remove an animal row for good (used to undo a calf created by mistake).
+
+        Its parentage rows go with it. Runs in a savepoint: when any other row
+        still points at the animal the delete is rolled back and False returned.
+        """
+        from sqlalchemy import delete
+
+        from src.infrastructure.db.orm.animal_parentage import AnimalParentageORM
+
+        try:
+            async with self.session.begin_nested():
+                await self.session.execute(
+                    delete(AnimalParentageORM).where(
+                        AnimalParentageORM.tenant_id == tenant_id,
+                        AnimalParentageORM.child_id == animal_id,
+                    )
+                )
+                result = await self.session.execute(
+                    delete(AnimalORM).where(
+                        AnimalORM.tenant_id == tenant_id, AnimalORM.id == animal_id
+                    )
+                )
+        except IntegrityError:
+            return False
+        return bool(result.rowcount)
+
+    async def count_offspring(self, tenant_id: UUID, animal_id: UUID) -> int:
+        stmt = select(func.count(AnimalORM.id)).where(
+            AnimalORM.tenant_id == tenant_id,
+            or_(AnimalORM.dam_id == animal_id, AnimalORM.sire_id == animal_id),
+        )
+        return int((await self.session.execute(stmt)).scalar() or 0)
+
     async def rename_catalog_reference(
         self,
         tenant_id: UUID,

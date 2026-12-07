@@ -64,27 +64,27 @@ async def execute(
             stock = await uow.semen_inventory.get(tenant_id, semen_inventory_id)
             if not stock:
                 raise NotFound(f"Semen inventory {semen_inventory_id} not found")
-            stock.use_straws(payload.straw_count)
+            try:
+                stock.use_straws(payload.straw_count)
+            except ValueError as exc:
+                raise ValidationError(str(exc)) from exc
             await uow.semen_inventory.update(stock)
 
             # Emit low stock alert if quantity dropped to 5 or below
             if stock.current_quantity <= 5 and actor_user_id:
-                try:
-                    from src.application.events.models import SemenStockLowEvent
+                from src.application.events.models import SemenStockLowEvent
 
-                    sire_name_for_alert = sire.name if sire else "Desconocido"
-                    uow.add_event(
-                        SemenStockLowEvent(
-                            tenant_id=tenant_id,
-                            actor_user_id=actor_user_id,
-                            sire_catalog_id=stock.sire_catalog_id,
-                            sire_name=sire_name_for_alert,
-                            current_quantity=stock.current_quantity,
-                            batch_code=stock.batch_code,
-                        )
+                sire_name_for_alert = sire.name if sire else "Desconocido"
+                uow.add_event(
+                    SemenStockLowEvent(
+                        tenant_id=tenant_id,
+                        actor_user_id=actor_user_id,
+                        sire_catalog_id=stock.sire_catalog_id,
+                        sire_name=sire_name_for_alert,
+                        current_quantity=stock.current_quantity,
+                        batch_code=stock.batch_code,
                     )
-                except Exception:
-                    pass  # best-effort
+                )
 
     # Ensure service_date is tz-aware
     service_date = payload.service_date
@@ -118,6 +118,7 @@ async def execute(
         type=AnimalEventType.SERVICE,
         occurred_at=service_date,
         data=event_data,
+        recorded_by=actor_user_id,
     )
     created_event = await uow.animal_events.add(service_event)
 
@@ -138,26 +139,23 @@ async def execute(
     )
     created_insemination = await uow.inseminations.add(insemination)
 
-    # Emit notification event
+    # Emit notification event (dispatched after the commit)
     if actor_user_id:
-        try:
-            from src.application.events.models import AnimalEventCreatedEvent
+        from src.application.events.models import AnimalEventCreatedEvent
 
-            uow.add_event(
-                AnimalEventCreatedEvent(
-                    tenant_id=tenant_id,
-                    actor_user_id=actor_user_id,
-                    animal_id=animal.id,
-                    event_id=created_event.id,
-                    event_type=created_event.type,
-                    occurred_at=created_event.occurred_at,
-                    tag=animal.tag,
-                    name=animal.name,
-                    event_data=notification_data,
-                )
+        uow.add_event(
+            AnimalEventCreatedEvent(
+                tenant_id=tenant_id,
+                actor_user_id=actor_user_id,
+                animal_id=animal.id,
+                event_id=created_event.id,
+                event_type=created_event.type,
+                occurred_at=created_event.occurred_at,
+                tag=animal.tag,
+                name=animal.name,
+                event_data=notification_data,
             )
-        except Exception:
-            pass  # best-effort
+        )
 
     return RecordInseminationOutput(
         insemination=created_insemination,

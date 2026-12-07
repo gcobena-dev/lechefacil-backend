@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from uuid import UUID
 
@@ -33,6 +33,7 @@ class RegisterEventInput:
     type: str
     occurred_at: datetime
     data: dict | None = None
+    recorded_by: UUID | None = None
 
 
 @dataclass(slots=True)
@@ -45,6 +46,31 @@ class RegisterEventOutput:
     parentage_created: list[AnimalParentage] | None = None
     disposition_set: bool = False
     message: str | None = None
+    #: What the event changed beyond the ids above, kept on the event so that
+    #: voiding it can undo exactly that (see void_event).
+    effects: dict = field(default_factory=dict)
+
+
+def insemination_state(insemination: Insemination) -> dict:
+    """The fields an event may change on a service, to restore them on void."""
+    return {
+        "id": str(insemination.id),
+        "pregnancy_status": insemination.pregnancy_status,
+        "pregnancy_check_date": (
+            insemination.pregnancy_check_date.isoformat()
+            if insemination.pregnancy_check_date
+            else None
+        ),
+        "pregnancy_checked_by": insemination.pregnancy_checked_by,
+        "expected_calving_date": (
+            insemination.expected_calving_date.isoformat()
+            if insemination.expected_calving_date
+            else None
+        ),
+        "calving_event_id": (
+            str(insemination.calving_event_id) if insemination.calving_event_id else None
+        ),
+    }
 
 
 def ensure_can_register_event(role: Role) -> None:
@@ -86,6 +112,7 @@ async def _resolve_inseminations_on_calving(
     tenant_id: UUID,
     animal: Animal,
     event: AnimalEvent,
+    touched: list[dict] | None = None,
 ) -> Insemination | None:
     """Settle the services that preceded a calving.
 
@@ -98,13 +125,17 @@ async def _resolve_inseminations_on_calving(
     service still pending is closed as OPEN, since it clearly did not take.
 
     Returns the service credited with the calving, if any: its bull is the
-    calf's sire.
+    calf's sire. The state of every service it changes is appended, as it was
+    before, to `touched`.
     """
     calving_at = event.occurred_at
+    if touched is None:
+        touched = []
 
     # An already-CONFIRMED service is the pregnancy on record: just link it.
     confirmed = await uow.inseminations.get_latest_confirmed(tenant_id, animal.id)
     if confirmed:
+        touched.append(insemination_state(confirmed))
         confirmed.calving_event_id = event.id
         confirmed.bump_version()
         await uow.inseminations.update(confirmed)
@@ -112,6 +143,7 @@ async def _resolve_inseminations_on_calving(
     pending = await uow.inseminations.list_pending_before(tenant_id, animal.id, calving_at)
     credited = confirmed
     for insemination in pending:
+        touched.append(insemination_state(insemination))
         gestation_days = (local_date(calving_at) - local_date(insemination.service_date)).days
         if credited is None and MIN_GESTATION_DAYS <= gestation_days <= MAX_GESTATION_DAYS:
             insemination.confirm_pregnancy(check_date=calving_at)
@@ -317,6 +349,22 @@ async def _handle_calving_event(
             calving_event_id=event.id,
         )
     )
+    # Milk of the new lactation recorded before the calving was registered
+    # (no lactation, or the previous one while it was still open) moves into it.
+    await uow.milk_productions.link_to_new_lactation(
+        tenant_id,
+        animal.id,
+        calving_date,
+        lactation_opened.id,
+        lactation_closed.id if lactation_closed else None,
+    )
+
+    effects: dict = {}
+    if mother_lot:
+        effects["previous_lot"] = {
+            "current_lot_id": str(animal.current_lot_id) if animal.current_lot_id else None,
+            "lot": animal.lot,
+        }
 
     new_status_id = await _status_id(uow, tenant_id, "LACTATING")
     updates: dict = {**mother_lot}
@@ -332,11 +380,10 @@ async def _handle_calving_event(
         )
 
     # Close out the reproductive cycle this calving ends
-    credited = None
-    try:
-        credited = await _resolve_inseminations_on_calving(uow, tenant_id, animal, event)
-    except Exception:
-        pass  # best-effort; don't block calving on insemination linkage
+    touched: list[dict] = []
+    credited = await _resolve_inseminations_on_calving(uow, tenant_id, animal, event, touched)
+    if touched:
+        effects["inseminations"] = touched
 
     calf_created = None
     parentage_created = None
@@ -362,6 +409,7 @@ async def _handle_calving_event(
         calf_created=calf_created,
         parentage_created=parentage_created,
         message=message,
+        effects=effects,
     )
 
 
@@ -378,6 +426,15 @@ async def _handle_dry_off_event(
     """
     if animal.sex == "MALE":
         raise ValidationError("Male animals cannot have dry-off events")
+    # Only a cow in milk can be dried off: one with an open lactation or, for
+    # herds loaded before lactations were tracked, one whose status is LACTATING.
+    if (
+        await uow.lactations.get_open(tenant_id, animal.id) is None
+        and await _status_code(uow, animal) != "LACTATING"
+    ):
+        raise ValidationError(
+            "El animal no está en lactancia: registra primero el parto para poder secarlo"
+        )
 
     lactation_closed = await _close_open_lactation(
         uow, tenant_id, animal.id, local_date(event.occurred_at)
@@ -445,30 +502,14 @@ async def _handle_disposition_event(
         new_status_id=new_status_id,
         disposition_set=True,
         message=f"Animal marked as {status_code.lower()}",
-    )
-
-
-async def _handle_service_event(
-    uow: UnitOfWork,
-    tenant_id: UUID,
-    animal: Animal,
-    event: AnimalEvent,
-) -> RegisterEventOutput:
-    """Handle SERVICE/EMBRYO_TRANSFER events: record sire parentage."""
-
-    if event.data:
-        event.data.get("sire_id")
-        event.data.get("external_sire_code")
-        event.data.get("external_sire_registry")
-
-        # Only create parentage if we have sire information
-        # This will be used when a calf is born from this service
-        # For now, we just record it in the event data
-        # Actual parentage will be created during BIRTH event
-
-    return RegisterEventOutput(
-        event=event,
-        message="Service recorded",
+        effects={
+            "previous_disposition": {
+                "disposition_at": (
+                    animal.disposition_at.isoformat() if animal.disposition_at else None
+                ),
+                "disposition_reason": animal.disposition_reason,
+            }
+        },
     )
 
 
@@ -483,17 +524,15 @@ async def _handle_abortion_event(
     Marks the confirmed service as LOST and takes a pregnant heifer or dry cow
     back to HEIFER/DRY. A lactating cow stays LACTATING.
     """
-    # Best-effort: find the latest CONFIRMED insemination and mark it LOST
-    try:
-        confirmed = await uow.inseminations.get_latest_confirmed(tenant_id, animal.id)
-        if confirmed:
-            confirmed.mark_lost(
-                check_date=event.occurred_at,
-                checked_by=event.data.get("checked_by") if event.data else None,
-            )
-            await uow.inseminations.update(confirmed)
-    except Exception:
-        pass  # best-effort; don't block abortion event on insemination linkage
+    effects: dict = {}
+    confirmed = await uow.inseminations.get_latest_confirmed(tenant_id, animal.id)
+    if confirmed:
+        effects["inseminations"] = [insemination_state(confirmed)]
+        confirmed.mark_lost(
+            check_date=event.occurred_at,
+            checked_by=event.data.get("checked_by") if event.data else None,
+        )
+        await uow.inseminations.update(confirmed)
 
     new_status_id = await apply_pregnancy_status(uow, tenant_id, animal, pregnant=False)
 
@@ -501,6 +540,7 @@ async def _handle_abortion_event(
         event=event,
         new_status_id=new_status_id,
         message="Abortion recorded",
+        effects=effects,
     )
 
 
@@ -574,6 +614,7 @@ async def execute(
         type=payload.type,
         occurred_at=payload.occurred_at,
         data=payload.data,
+        recorded_by=payload.recorded_by,
     )
 
     # Save the event
@@ -592,38 +633,51 @@ async def execute(
         output = await _handle_disposition_event(uow, tenant_id, animal, created_event, "DEAD")
     elif payload.type == AnimalEventType.CULL:
         output = await _handle_disposition_event(uow, tenant_id, animal, created_event, "CULLED")
-    elif payload.type == AnimalEventType.SERVICE or payload.type == AnimalEventType.EMBRYO_TRANSFER:
-        output = await _handle_service_event(uow, tenant_id, animal, created_event)
     elif payload.type == AnimalEventType.BIRTH:
         output = await _handle_birth_event(uow, tenant_id, animal, created_event)
     elif payload.type == AnimalEventType.ABORTION:
         output = await _handle_abortion_event(uow, tenant_id, animal, created_event)
     else:
-        # For other event types (TRANSFER, etc.), just record the event
+        # SERVICE/EMBRYO_TRANSFER, TRANSFER...: the event is the whole record
         output = RegisterEventOutput(
             event=created_event,
             message=f"{payload.type} event recorded",
         )
 
-    # Emit event for notifications
-    try:
-        from src.application.events.models import AnimalEventCreatedEvent
+    # Keep on the event what it changed, so it can be voided exactly.
+    effects = {
+        "previous_status_id": str(animal.status_id) if animal.status_id else None,
+        **output.effects,
+    }
+    if output.lactation_opened:
+        effects["lactation_opened_id"] = str(output.lactation_opened.id)
+    if output.lactation_closed:
+        effects["lactation_closed_id"] = str(output.lactation_closed.id)
+    if output.calf_created:
+        effects["calf_id"] = str(output.calf_created.id)
+    if output.parentage_created:
+        effects["parentage_ids"] = [str(p.id) for p in output.parentage_created]
+    created_event.effects = effects
+    created_event.new_status_id = output.new_status_id
+    created_event = await uow.animal_events.update(created_event)
+    output.event = created_event
 
-        uow.add_event(
-            AnimalEventCreatedEvent(
-                tenant_id=tenant_id,
-                actor_user_id=actor_user_id,
-                animal_id=animal.id,
-                event_id=created_event.id,
-                event_type=created_event.type,
-                occurred_at=created_event.occurred_at,
-                tag=animal.tag,
-                name=animal.name,
-                event_data=created_event.data,
-            )
+    # Emit event for notifications (dispatched after the commit)
+    from src.application.events.models import AnimalEventCreatedEvent
+
+    uow.add_event(
+        AnimalEventCreatedEvent(
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            animal_id=animal.id,
+            event_id=created_event.id,
+            event_type=created_event.type,
+            occurred_at=created_event.occurred_at,
+            tag=animal.tag,
+            name=animal.name,
+            event_data=created_event.data,
         )
-    except Exception:
-        pass
+    )
 
     await uow.commit()
     return output

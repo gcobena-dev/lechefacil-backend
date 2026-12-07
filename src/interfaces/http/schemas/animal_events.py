@@ -78,9 +78,32 @@ class AnimalEventResponse(BaseModel):
     parent_event_id: UUID | None
     new_status_id: UUID | None
     recorded_by: UUID | None = None
+    # Voided events stay on the timeline, marked with these three fields.
+    voided_at: datetime | None = None
+    void_reason: str | None = None
+    voided_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
     version: int
+
+
+class AnimalEventVoidRequest(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=500)
+
+
+class AnimalEventVoidResponse(BaseModel):
+    """What voiding an event undid."""
+
+    event: AnimalEventResponse
+    #: lactation_removed, lactation_reopened, services_restored, calf_removed,
+    #: calf_kept, lot_restored, status_restored, reactivated, service_removed,
+    #: straws_returned
+    reverted: list[str] = []
+    new_status_id: UUID | None = None
+    new_status_code: str | None = None
+    calf_removed: UUID | None = None
+    #: The calf was left because something is already recorded for it.
+    calf_kept: UUID | None = None
 
 
 class AnimalEventsListResponse(BaseModel):

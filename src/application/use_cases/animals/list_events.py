@@ -78,7 +78,10 @@ async def _attach_service_details(
 
     Nothing is written back to the DB.
     """
-    service_events = [e for e in items if e.type in SERVICE_EVENT_TYPES]
+    # A voided service has no live record anymore and must not borrow one.
+    service_events = [
+        e for e in items if e.type in SERVICE_EVENT_TYPES and getattr(e, "voided_at", None) is None
+    ]
     if not service_events:
         return
 
