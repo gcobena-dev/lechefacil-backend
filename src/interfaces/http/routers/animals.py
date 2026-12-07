@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date as DtDate
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import (
@@ -141,6 +142,9 @@ async def list_animals_endpoint(
         None,
         description="CSV of NOVILLA,VACIA,SERVIDA,PRENADA,SECA,FRESCA,DESCARTE (live)",
     ),
+    format: Literal["json", "xlsx"] = Query(
+        "json", description="xlsx: every animal matching the filters, as an Excel file"
+    ),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalsListResponse:
@@ -173,6 +177,9 @@ async def list_animals_endpoint(
                 continue
         return parsed or None
 
+    export = format == "xlsx"
+    if export:
+        limit, offset, page, cursor_uuid = 100_000, 0, None, None
     # If page is provided (and no explicit offset), translate to offset-based pagination
     if page is not None and offset is None:
         offset = (page - 1) * limit
@@ -196,6 +203,7 @@ async def list_animals_endpoint(
         in_milk_withdrawal=in_milk_withdrawal,
         include_summary=True,
         repro_statuses=_csv(repro_status),
+        max_limit=limit if export else 500,
     )
     # Enrich with primary_photo_url, photos_count, and
     # status fields (code, text, description)
@@ -230,10 +238,14 @@ async def list_animals_endpoint(
     )
     enriched_items = []
     for item in result.items:
-        primary = await uow.attachments.get_primary_for_owner(
-            context.tenant_id, OwnerType.ANIMAL, item.id
-        )
-        count = await uow.attachments.count_for_owner(context.tenant_id, OwnerType.ANIMAL, item.id)
+        primary, count = None, None
+        if not export:  # photos are not exported
+            primary = await uow.attachments.get_primary_for_owner(
+                context.tenant_id, OwnerType.ANIMAL, item.id
+            )
+            count = await uow.attachments.count_for_owner(
+                context.tenant_id, OwnerType.ANIMAL, item.id
+            )
         signed_url: str | None = None
         if primary and storage_svc:
             try:
@@ -275,6 +287,11 @@ async def list_animals_endpoint(
             data["lactation_number"] = hs.lactation_number
         enriched_items.append(AnimalResponse.model_validate(data))
     items = enriched_items
+    if export:
+        from src.infrastructure.export.xlsx import xlsx_response
+        from src.interfaces.http.exports import animals_sheet
+
+        return xlsx_response(f"animales_{local_today().isoformat()}", [animals_sheet(items)])
     next_cursor = str(result.next_cursor) if result.next_cursor else None
 
     # Summary counters to power the animals page header.

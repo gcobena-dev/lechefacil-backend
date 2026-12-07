@@ -7,9 +7,16 @@ from fastapi import APIRouter, Depends, Request
 
 from src.application.errors import PermissionDenied
 from src.infrastructure.auth.context import AuthContext
+from src.infrastructure.export.xlsx import xlsx_response
 from src.infrastructure.reports.pdf_generator import PDFGenerator
 from src.infrastructure.reports.report_service import ReportService
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.exports import (
+    financial_report_sheets,
+    health_report_sheets,
+    margin_report_sheets,
+    production_report_sheets,
+)
 from src.interfaces.http.schemas.reports import (
     ReportDefinition,
     ReportDefinitionsResponse,
@@ -19,6 +26,12 @@ from src.interfaces.http.schemas.reports import (
 )
 
 router = APIRouter(prefix="/reports", tags=["reports"])
+
+
+def _as_json(request: ReportRequest) -> ReportRequest:
+    """The same request answered as JSON (an Excel export is built from it)."""
+    return request.model_copy(update={"format": "json"})
+
 
 # Initialize report service
 pdf_generator = PDFGenerator()
@@ -50,7 +63,7 @@ async def get_report_definitions(
                     name="format",
                     type="select",
                     required=False,
-                    options=["pdf", "json"],
+                    options=["pdf", "json", "xlsx"],
                     default_value="pdf",
                 ),
                 # Advanced filters
@@ -64,7 +77,7 @@ async def get_report_definitions(
                     name="include_inactive", type="boolean", required=False, default_value=False
                 ),
             ],
-            formats=["pdf", "json"],
+            formats=["pdf", "json", "xlsx"],
         ),
         ReportDefinition(
             id="financial",
@@ -84,7 +97,7 @@ async def get_report_definitions(
                     name="format",
                     type="select",
                     required=False,
-                    options=["pdf", "json"],
+                    options=["pdf", "json", "xlsx"],
                     default_value="pdf",
                 ),
                 # Advanced filters
@@ -98,7 +111,7 @@ async def get_report_definitions(
                     name="include_inactive", type="boolean", required=False, default_value=False
                 ),
             ],
-            formats=["pdf", "json"],
+            formats=["pdf", "json", "xlsx"],
         ),
         ReportDefinition(
             id="animals",
@@ -137,7 +150,7 @@ async def get_report_definitions(
                     name="format",
                     type="select",
                     required=False,
-                    options=["pdf", "json"],
+                    options=["pdf", "json", "xlsx"],
                     default_value="pdf",
                 ),
                 ReportParameter(name="animal_ids", type="multi_select", required=False),
@@ -146,7 +159,7 @@ async def get_report_definitions(
                 ReportParameter(name="lot_ids", type="multi_select", required=False),
                 ReportParameter(name="status_ids", type="multi_select", required=False),
             ],
-            formats=["pdf", "json"],
+            formats=["pdf", "json", "xlsx"],
         ),
     ]
 
@@ -180,6 +193,16 @@ async def generate_production_report(
 
     async with uow:
         storage_svc = getattr(getattr(request.app, "state", None), "storage_service", None)
+        if payload.format == "xlsx":
+            report = await report_service.generate_production_report(
+                context.tenant_id, _as_json(payload), uow, storage_service=None
+            )
+            return xlsx_response(
+                f"produccion_{payload.date_from}_{payload.date_to}",
+                production_report_sheets(
+                    report.data, payload.period, payload.date_from, payload.date_to
+                ),
+            )
         return await report_service.generate_production_report(
             context.tenant_id, payload, uow, storage_service=storage_svc
         )
@@ -209,6 +232,16 @@ async def generate_financial_report(
         raise ValidationError("Date range cannot exceed 365 days")
 
     async with uow:
+        if request.format == "xlsx":
+            report = await report_service.generate_financial_report(
+                context.tenant_id, _as_json(request), uow
+            )
+            return xlsx_response(
+                f"financiero_{request.date_from}_{request.date_to}",
+                financial_report_sheets(
+                    report.data, request.period, request.date_from, request.date_to
+                ),
+            )
         return await report_service.generate_financial_report(context.tenant_id, request, uow)
 
 
@@ -221,6 +254,12 @@ async def generate_animals_report(
     """Generate animals report"""
     if not context.role.can_read():
         raise PermissionDenied("Role not allowed to generate reports")
+    if request.format == "xlsx":
+        from src.application.errors import ValidationError
+
+        raise ValidationError(
+            "The animals report has no Excel format (use GET /animals?format=xlsx)"
+        )
 
     # Validate date range
     if request.date_from > request.date_to:
@@ -259,6 +298,13 @@ async def generate_health_report(
         raise ValidationError("Date range cannot exceed 365 days")
 
     async with uow:
+        if request.format == "xlsx":
+            report = await generate_health_report(
+                report_service, context.tenant_id, _as_json(request), uow
+            )
+            return xlsx_response(
+                f"salud_{request.date_from}_{request.date_to}", health_report_sheets(report.data)
+            )
         return await generate_health_report(report_service, context.tenant_id, request, uow)
 
 
@@ -302,6 +348,7 @@ async def export_all_reports(
 async def get_margin_report(
     date_from: date,
     date_to: date,
+    format: Literal["json", "xlsx"] = "json",
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> dict:
@@ -319,4 +366,7 @@ async def get_margin_report(
         raise ValidationError("date_from must be before or equal to date_to")
     if (date_to - date_from) > timedelta(days=366):
         raise ValidationError("Date range cannot exceed 366 days")
-    return await load_margin(uow, context.tenant_id, date_from, date_to)
+    data = await load_margin(uow, context.tenant_id, date_from, date_to)
+    if format == "xlsx":
+        return xlsx_response(f"margen_{date_from}_{date_to}", margin_report_sheets(data))
+    return data

@@ -41,7 +41,7 @@ class ReportRequest(BaseModel):
     date_from: date
     date_to: date
     period: Literal["daily", "weekly", "monthly"] = "daily"
-    format: Literal["pdf", "json"] = "pdf"
+    format: Literal["pdf", "json", "xlsx"] = "pdf"
     filters: ReportFilters | None = None
 
 

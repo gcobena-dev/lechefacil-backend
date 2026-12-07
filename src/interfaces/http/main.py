@@ -272,6 +272,8 @@ def create_app(
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # Excel exports name their file here; the web app reads it.
+        expose_headers=["Content-Disposition"],
     )
     return app
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from datetime import date as DtDate
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
@@ -104,6 +105,9 @@ async def list_productions(
     order: str | None = Query(None, description="asc|desc"),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    format: Literal["json", "xlsx"] = Query(
+        "json", description="xlsx: every production of the filters (no paging), as Excel"
+    ),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
@@ -132,9 +136,19 @@ async def list_productions(
         animal_id=aid,
         order_by=ob,
         order=od,
-        limit=limit,
-        offset=offset,
+        limit=None if format == "xlsx" else limit,
+        offset=None if format == "xlsx" else offset,
     )
+    if format == "xlsx":
+        from src.infrastructure.export.xlsx import xlsx_response
+        from src.interfaces.http.exports import productions_sheet
+
+        rows = await with_withdrawal_flag(uow, context.tenant_id, items)
+        animals = await uow.animals.get_many(
+            context.tenant_id, {p.animal_id for p in items if p.animal_id}
+        )
+        name = f"produccion_{df or 'inicio'}_{dt or 'hoy'}"
+        return xlsx_response(name, [productions_sheet(rows, animals)])
     return MilkProductionListResponse(
         items=await with_withdrawal_flag(uow, context.tenant_id, items),
         total=total,

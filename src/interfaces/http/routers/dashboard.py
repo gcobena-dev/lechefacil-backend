@@ -54,6 +54,7 @@ def _item_response(item) -> TodayItemResponse:
 @router.get("/today", response_model=TodayResponse)
 async def get_today(
     date_param: date | None = Query(None, alias="date"),
+    format: Literal["json", "xlsx"] = Query("json"),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> TodayResponse:
@@ -62,6 +63,11 @@ async def get_today(
 
     on_date = date_param or local_today()
     result = await build_today(uow, context.tenant_id, on_date)
+    if format == "xlsx":
+        from src.infrastructure.export.xlsx import xlsx_response
+        from src.interfaces.http.exports import today_sheet
+
+        return xlsx_response(f"hoy_{on_date.isoformat()}", [today_sheet(result.sections)])
     return TodayResponse(
         date=on_date,
         generated_at=datetime.now(UTC),

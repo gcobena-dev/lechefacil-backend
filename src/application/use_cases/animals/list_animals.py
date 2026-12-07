@@ -121,9 +121,10 @@ async def execute(
     in_milk_withdrawal: bool | None = None,
     include_summary: bool = False,
     repro_statuses: list[str] | None = None,
+    max_limit: int = 500,
 ) -> ListAnimalsResult:
-    if limit <= 0 or limit > 500:
-        raise ValidationError("limit must be between 1 and 500")
+    if limit <= 0 or limit > max_limit:
+        raise ValidationError(f"limit must be between 1 and {max_limit}")
 
     # Convert status codes to status IDs if provided
     status_ids = None

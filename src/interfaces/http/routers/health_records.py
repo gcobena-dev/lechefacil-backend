@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -43,11 +44,16 @@ async def list_herd_health_records_endpoint(
     in_withdrawal: bool = Query(False, description="Only records in milk withdrawal today"),
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    format: Literal["json", "xlsx"] = Query(
+        "json", description="xlsx: every record of the filters (no paging), as Excel"
+    ),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
     """Health records of the whole herd (newest first), with their animal."""
     today = local_today()
+    if format == "xlsx":
+        limit, offset = 100_000, 0
     records, total = await uow.health_records.list_for_tenant(
         context.tenant_id,
         date_from=date_from,
@@ -75,6 +81,12 @@ async def list_herd_health_records_endpoint(
         )
         for r in records
     ]
+    if format == "xlsx":
+        from src.infrastructure.export.xlsx import xlsx_response
+        from src.interfaces.http.exports import health_records_sheet
+
+        name = f"salud_{date_from or 'inicio'}_{date_to or today}"
+        return xlsx_response(name, [health_records_sheet(items)])
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
