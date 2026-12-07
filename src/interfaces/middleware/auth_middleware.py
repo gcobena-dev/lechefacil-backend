@@ -51,14 +51,27 @@ def route_exists(app, scope) -> bool:
 
     Unknown paths answer 404 before authentication: a 401 there made the
     client believe the session had expired and log the user out.
+
+    A path that only matches with the trailing slash added or removed exists
+    too: the router answers it with a 307 redirect (`/animals` -> `/animals/`),
+    as it always did.
     """
     from starlette.routing import Match
 
-    for route in getattr(app, "routes", []):
-        match, _ = route.matches(scope)
-        if match != Match.NONE:
-            return True
-    return False
+    def matches(candidate) -> bool:
+        for route in getattr(app, "routes", []):
+            match, _ = route.matches(candidate)
+            if match != Match.NONE:
+                return True
+        return False
+
+    if matches(scope):
+        return True
+    path = scope.get("path", "")
+    if scope.get("type") != "http" or path in ("", "/"):
+        return False
+    toggled = path.rstrip("/") if path.endswith("/") else path + "/"
+    return matches({**scope, "path": toggled})
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
