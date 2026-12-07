@@ -191,28 +191,41 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
 
         if not lactation_ids:
             return {}
-        belongs = (MilkProductionORM.lactation_id == LactationORM.id) | (
-            MilkProductionORM.lactation_id.is_(None)
-            & (MilkProductionORM.animal_id == LactationORM.animal_id)
-            & date_in_lactation_clause(MilkProductionORM.date, LactationORM)
+        ids = list(set(lactation_ids))
+        alive = (MilkProductionORM.deleted_at.is_(None)) & (
+            MilkProductionORM.tenant_id == LactationORM.tenant_id
         )
-        stmt = (
+        # Two index-friendly queries instead of one JOIN on an OR (which can use
+        # no index): the productions linked to the lactation (by lactation_id),
+        # then the unlinked ones of the same animal inside its dates (by
+        # tenant, animal and date).
+        linked = (
+            select(LactationORM.id, MilkProductionORM)
+            .select_from(LactationORM)
+            .join(MilkProductionORM, (MilkProductionORM.lactation_id == LactationORM.id) & alive)
+            .where(LactationORM.tenant_id == tenant_id)
+            .where(LactationORM.id.in_(ids))
+        )
+        by_dates = (
             select(LactationORM.id, MilkProductionORM)
             .select_from(LactationORM)
             .join(
                 MilkProductionORM,
-                belongs
-                & MilkProductionORM.deleted_at.is_(None)
-                & (MilkProductionORM.tenant_id == LactationORM.tenant_id),
+                MilkProductionORM.lactation_id.is_(None)
+                & (MilkProductionORM.animal_id == LactationORM.animal_id)
+                & date_in_lactation_clause(MilkProductionORM.date, LactationORM)
+                & alive,
             )
             .where(LactationORM.tenant_id == tenant_id)
-            .where(LactationORM.id.in_(list(set(lactation_ids))))
-            .order_by(MilkProductionORM.date)
+            .where(LactationORM.id.in_(ids))
         )
         to_domain = MilkProductionsSQLAlchemyRepository(self.session)._to_domain
         out: dict[UUID, list] = {lid: [] for lid in lactation_ids}
-        for lid, orm in (await self.session.execute(stmt)).all():
-            out[lid].append(to_domain(orm))
+        for stmt in (linked, by_dates):
+            for lid, orm in (await self.session.execute(stmt)).all():
+                out[lid].append(to_domain(orm))
+        for items in out.values():
+            items.sort(key=lambda p: (p.date, p.date_time))
         return out
 
     async def list_open_with_animal(self, tenant_id: UUID) -> list[dict]:

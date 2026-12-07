@@ -68,3 +68,23 @@ async def test_find_by_date_prefers_the_lactation_that_starts_that_day():
         assert (await repo.find_by_date(TENANT, cow.id, CALVING)).id == second.id
         assert (await repo.find_by_date(TENANT, cow.id, date(2026, 5, 31))).id == first.id
         assert await repo.find_by_date(TENANT, cow.id, date(2025, 1, 1)) is None
+
+
+async def test_productions_by_lactation_follow_the_same_rule():
+    async with sqlite_session() as session:
+        cow, repo, first, second = await _setup(session)
+        other = make_animal(TENANT, "L-9")
+        session.add(other)
+        await session.flush()
+        linked = make_production(TENANT, cow.id, CALVING, "10", lactation_id=second.id)
+        unlinked_pm = make_production(TENANT, cow.id, CALVING, "5", shift="PM")
+        before = make_production(TENANT, cow.id, date(2026, 5, 31), "7")
+        foreign = make_production(TENANT, other.id, date(2026, 5, 31), "3")
+        deleted = make_production(TENANT, cow.id, date(2026, 6, 2), "9")
+        deleted.deleted_at = deleted.created_at
+        session.add_all([linked, unlinked_pm, before, foreign, deleted])
+        await session.flush()
+
+        out = await repo.productions_by_lactation(TENANT, [first.id, second.id])
+        assert [p.id for p in out[first.id]] == [before.id]
+        assert [p.id for p in out[second.id]] == [linked.id, unlinked_pm.id]
