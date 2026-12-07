@@ -48,6 +48,7 @@ from src.application.services.health_protocols import (
     last_application_by_protocol,
 )
 from src.application.services.herd_status import AnimalHerdStatus, ReproStatus, load_herd_status
+from src.application.services.milk_productions import SHIFT_STARTS_LOCAL
 from src.application.services.production_drop import (
     daily_liters,
     daily_shift_counts,
@@ -88,7 +89,7 @@ SECTION_KEYS = tuple(SECTION_TITLES)
 
 SHIFT_LABELS = {"AM": "Mañana", "PM": "Tarde"}
 MILKING_LOOKBACK_DAYS = 7
-PM_SHIFT_STARTS = time(14, 0)
+PM_SHIFT_STARTS = SHIFT_STARTS_LOCAL["PM"]
 MILKING_LATE = time(20, 0)
 PREGNANCY_CHECK_DAYS = 35
 PREGNANCY_CHECK_LATE_DAYS = 60

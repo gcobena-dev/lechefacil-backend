@@ -14,6 +14,9 @@ from src.domain.models.animal_status import INACTIVE_STATUS_CODES
 
 #: A production's timestamp is its business day plus a fixed hour per shift.
 SHIFT_HOURS = {"AM": 6, "PM": 18}
+#: When each milking starts on the farm (Ecuador local time). The PM one is the
+#: hour from which Hoy counts it as pending.
+SHIFT_STARTS_LOCAL = {"AM": time(6, 0), "PM": time(14, 0)}
 
 
 def to_liters(input_unit: str, quantity: Decimal, density: Decimal) -> tuple[Decimal, list[str]]:
@@ -34,6 +37,14 @@ def to_liters(input_unit: str, quantity: Decimal, density: Decimal) -> tuple[Dec
 def shift_datetime(day: DtDate, shift: str) -> datetime:
     """Timestamp stored for a production of `day` in `shift` (AM 06:00, PM 18:00 UTC)."""
     return datetime.combine(day, time(hour=SHIFT_HOURS.get(shift.upper(), 6))).replace(tzinfo=UTC)
+
+
+def shift_start_local(day: DtDate, shift: str) -> datetime:
+    """Start of a milking shift on `day`, as an aware Ecuador-local datetime."""
+    from src.utils.datetime_tz import DEFAULT_TZ
+
+    start = SHIFT_STARTS_LOCAL.get(shift.upper(), SHIFT_STARTS_LOCAL["AM"])
+    return datetime.combine(day, start, tzinfo=DEFAULT_TZ)
 
 
 def shift_of(dt: datetime) -> str:

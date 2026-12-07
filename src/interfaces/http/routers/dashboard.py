@@ -507,7 +507,7 @@ async def get_worker_progress(
     Workers only see their own progress; admins and managers may ask for anyone.
     """
     from src.application.errors import PermissionDenied
-    from src.application.services.milk_productions import shift_datetime
+    from src.application.services.milk_productions import shift_start_local
     from src.domain.value_objects.role import Role
     from src.interfaces.http.schemas.dashboard import WorkerProgress
     from src.utils.datetime_tz import DEFAULT_TZ
@@ -533,7 +533,8 @@ async def get_worker_progress(
         total_animals_assigned=total_animals_assigned,
         liters_recorded=liters_recorded,
         current_shift=current_shift,
-        shift_start_time=shift_datetime(date_param, current_shift),
+        # Ecuador local time with its offset (e.g. 2026-12-06T14:00:00-05:00).
+        shift_start_time=shift_start_local(date_param, current_shift),
     )
     return WorkerProgressResponse(today_progress=today_progress)
 

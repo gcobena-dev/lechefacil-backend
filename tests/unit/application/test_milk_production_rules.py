@@ -71,3 +71,12 @@ def test_shift_datetime_round_trips():
     pm = shift_datetime(date(2026, 12, 6), "pm")
     assert (shift_of(am), shift_of(pm)) == ("AM", "PM")
     assert am.tzinfo is UTC
+
+
+def test_shift_start_is_ecuador_local_time():
+    from src.application.services.milk_productions import shift_start_local
+
+    am = shift_start_local(date(2026, 12, 6), "AM")
+    pm = shift_start_local(date(2026, 12, 6), "pm")
+    assert am.isoformat() == "2026-12-06T06:00:00-05:00"
+    assert pm.isoformat() == "2026-12-06T14:00:00-05:00"
