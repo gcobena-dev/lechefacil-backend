@@ -19,6 +19,9 @@ from src.interfaces.http.schemas.scale_devices import (
     ScaleDeviceRecordResponse,
     ScaleDeviceResponse,
     ScaleDeviceUpdate,
+    ScaleImportItem,
+    ScaleImportRequest,
+    ScaleImportResponse,
 )
 
 router = APIRouter(prefix="/scale-devices", tags=["scale-devices"])
@@ -171,27 +174,65 @@ async def list_device_records(
     if not device:
         raise NotFound("Scale device not found")
 
-    # Convert YYYY-MM-DD (from frontend) to DD/MM/YYYY (stored format)
-    fecha_filter = None
-    if fecha:
-        from datetime import date as date_type
+    from datetime import date as date_type
 
-        parsed = date_type.fromisoformat(fecha)
-        fecha_filter = parsed.strftime("%d/%m/%Y")
+    # `fecha` comes as YYYY-MM-DD and is matched against the real date column.
+    record_date = date_type.fromisoformat(fecha) if fecha else None
 
     total = await uow.scale_device_records.count_for_device(
-        context.tenant_id, device_id, status=status, batch_id=batch_id, fecha=fecha_filter
+        context.tenant_id, device_id, status=status, batch_id=batch_id, record_date=record_date
     )
     items = await uow.scale_device_records.list_for_device(
         context.tenant_id,
         device_id,
         status=status,
         batch_id=batch_id,
-        fecha=fecha_filter,
+        record_date=record_date,
         limit=limit,
         offset=offset,
     )
     return PendingRecordsResponse(
-        items=[ScaleDeviceRecordResponse.model_validate(r) for r in items],
+        items=[
+            ScaleDeviceRecordResponse.model_validate(r).model_copy(
+                update={"record_date": r.day, "shift": r.shift}
+            )
+            for r in items
+        ],
         total=total,
+    )
+
+
+@router.post("/{device_id}/records/import", response_model=ScaleImportResponse)
+async def import_device_records(
+    device_id: UUID,
+    payload: ScaleImportRequest,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    """Create milk productions from the device's weighings (see import_records)."""
+    from src.application.use_cases.scale import import_records
+
+    if not context.role.can_record_milk():
+        raise PermissionDenied("Role not allowed to import scale records")
+
+    result = await import_records.execute(
+        uow,
+        context.tenant_id,
+        import_records.ImportScaleRecordsInput(
+            device_id=device_id,
+            record_ids=payload.record_ids,
+            mappings={m.record_id: m.animal_id for m in payload.mappings},
+            date_from=payload.date_from,
+            date_to=payload.date_to,
+            recorded_by=context.user_id,
+        ),
+    )
+    await uow.commit()
+    return ScaleImportResponse(
+        imported=result.count("imported"),
+        rejected=result.count("rejected"),
+        skipped=result.count("skipped"),
+        productions_created=result.productions_created,
+        productions_updated=result.productions_updated,
+        items=[ScaleImportItem.model_validate(i, from_attributes=True) for i in result.items],
     )

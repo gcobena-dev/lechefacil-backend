@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import and_, func, select, update
@@ -28,6 +29,8 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
             matched_animal_id=orm.matched_animal_id,
             milk_production_id=orm.milk_production_id,
             batch_id=orm.batch_id,
+            record_date=orm.record_date,
+            status_reason=orm.status_reason,
             created_at=orm.created_at,
             updated_at=orm.updated_at,
         )
@@ -49,6 +52,8 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
                 matched_animal_id=rec.matched_animal_id,
                 milk_production_id=rec.milk_production_id,
                 batch_id=rec.batch_id,
+                record_date=rec.record_date,
+                status_reason=rec.status_reason,
                 created_at=rec.created_at,
                 updated_at=rec.updated_at,
             )
@@ -90,6 +95,7 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         status: str | None = None,
         batch_id: UUID | None = None,
         fecha: str | None = None,
+        record_date: date | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[ScaleDeviceRecord]:
@@ -103,6 +109,8 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
             conds.append(ScaleDeviceRecordORM.batch_id == batch_id)
         if fecha is not None:
             conds.append(ScaleDeviceRecordORM.fecha == fecha)
+        if record_date is not None:
+            conds.append(ScaleDeviceRecordORM.record_date == record_date)
         result = await self.session.execute(
             select(ScaleDeviceRecordORM)
             .where(and_(*conds))
@@ -120,6 +128,7 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         status: str | None = None,
         batch_id: UUID | None = None,
         fecha: str | None = None,
+        record_date: date | None = None,
     ) -> int:
         conds = [
             ScaleDeviceRecordORM.tenant_id == tenant_id,
@@ -131,6 +140,8 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
             conds.append(ScaleDeviceRecordORM.batch_id == batch_id)
         if fecha is not None:
             conds.append(ScaleDeviceRecordORM.fecha == fecha)
+        if record_date is not None:
+            conds.append(ScaleDeviceRecordORM.record_date == record_date)
         result = await self.session.execute(
             select(func.count()).select_from(ScaleDeviceRecordORM).where(and_(*conds))
         )
@@ -154,13 +165,80 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         )
         return {(row[0], row[1]): row[2] for row in result.all()}
 
-    async def update_from_device(self, record_id: UUID, *, peso, hora: str, turno: str) -> None:
-        """Overwrite device-editable fields on an existing record."""
-        await self.session.execute(
+    async def update_from_device(
+        self, record_id: UUID, *, peso, hora: str, turno: str
+    ) -> ScaleDeviceRecord | None:
+        """Overwrite device-editable fields on an existing record.
+
+        A record the import rejected goes back to pending: the scale resent it,
+        usually corrected, so it deserves another try.
+        """
+        current = await self.session.get(ScaleDeviceRecordORM, record_id)
+        if current is None:
+            return None
+        values: dict = {"peso": peso, "hora": hora, "turno": turno}
+        if current.status == "rejected":
+            values.update(status="pending", status_reason=None)
+        result = await self.session.execute(
             update(ScaleDeviceRecordORM)
             .where(ScaleDeviceRecordORM.id == record_id)
-            .values(peso=peso, hora=hora, turno=turno)
+            .values(**values)
+            .returning(ScaleDeviceRecordORM)
+            .execution_options(populate_existing=True)
         )
+        orm = result.scalar_one()
+        return self._to_domain(orm)
+
+    async def get_many(
+        self, tenant_id: UUID, device_id: UUID, record_ids: list[UUID]
+    ) -> list[ScaleDeviceRecord]:
+        if not record_ids:
+            return []
+        result = await self.session.execute(
+            select(ScaleDeviceRecordORM).where(
+                ScaleDeviceRecordORM.tenant_id == tenant_id,
+                ScaleDeviceRecordORM.device_id == device_id,
+                ScaleDeviceRecordORM.id.in_(record_ids),
+            )
+        )
+        return [self._to_domain(r) for r in result.scalars().all()]
+
+    async def list_for_import(
+        self,
+        tenant_id: UUID,
+        device_id: UUID,
+        *,
+        statuses: tuple[str, ...] = ("pending",),
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[ScaleDeviceRecord]:
+        conds = [
+            ScaleDeviceRecordORM.tenant_id == tenant_id,
+            ScaleDeviceRecordORM.device_id == device_id,
+            ScaleDeviceRecordORM.status.in_(statuses),
+        ]
+        if date_from is not None:
+            conds.append(ScaleDeviceRecordORM.record_date >= date_from)
+        if date_to is not None:
+            conds.append(ScaleDeviceRecordORM.record_date <= date_to)
+        result = await self.session.execute(
+            select(ScaleDeviceRecordORM)
+            .where(and_(*conds))
+            .order_by(ScaleDeviceRecordORM.record_date, ScaleDeviceRecordORM.device_record_id)
+        )
+        return [self._to_domain(r) for r in result.scalars().all()]
+
+    async def list_by_production(
+        self, tenant_id: UUID, production_id: UUID
+    ) -> list[ScaleDeviceRecord]:
+        result = await self.session.execute(
+            select(ScaleDeviceRecordORM).where(
+                ScaleDeviceRecordORM.tenant_id == tenant_id,
+                ScaleDeviceRecordORM.milk_production_id == production_id,
+                ScaleDeviceRecordORM.status == "imported",
+            )
+        )
+        return [self._to_domain(r) for r in result.scalars().all()]
 
     async def update_status(
         self,
@@ -169,12 +247,15 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         status: str,
         matched_animal_id: UUID | None = None,
         milk_production_id: UUID | None = None,
+        status_reason: str | None = None,
     ) -> ScaleDeviceRecord | None:
-        data: dict = {"status": status}
-        if matched_animal_id is not None:
-            data["matched_animal_id"] = matched_animal_id
-        if milk_production_id is not None:
-            data["milk_production_id"] = milk_production_id
+        """Set the import outcome. The links and reason are written as given."""
+        data: dict = {
+            "status": status,
+            "matched_animal_id": matched_animal_id,
+            "milk_production_id": milk_production_id,
+            "status_reason": status_reason,
+        }
         stmt = (
             update(ScaleDeviceRecordORM)
             .where(

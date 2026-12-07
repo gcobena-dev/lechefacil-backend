@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date as DtDate
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -126,8 +127,50 @@ class ScaleDeviceRecordResponse(BaseModel):
     matched_animal_id: UUID | None
     batch_id: UUID | None
     created_at: datetime
+    # Additive fields: the real day, the AM/PM used by the import, its outcome.
+    record_date: DtDate | None = None
+    shift: str | None = None
+    status_reason: str | None = None
+    milk_production_id: UUID | None = None
 
 
 class PendingRecordsResponse(BaseModel):
     items: list[ScaleDeviceRecordResponse]
     total: int
+
+
+class ScaleImportMapping(BaseModel):
+    record_id: UUID
+    animal_id: UUID
+
+
+class ScaleImportRequest(BaseModel):
+    """Which records to import. With no `record_ids`, every pending record of
+    the device (within `date_from`..`date_to`, inclusive, when given)."""
+
+    record_ids: list[UUID] | None = None
+    mappings: list[ScaleImportMapping] = Field(default_factory=list)
+    date_from: DtDate | None = None
+    date_to: DtDate | None = None
+
+
+class ScaleImportItem(BaseModel):
+    record_id: UUID
+    device_record_id: int
+    codigo: str
+    #: imported | rejected | skipped (already imported earlier)
+    status: str
+    reason: str | None = None
+    animal_id: UUID | None = None
+    milk_production_id: UUID | None = None
+    date: DtDate | None = None
+    shift: str | None = None
+
+
+class ScaleImportResponse(BaseModel):
+    imported: int
+    rejected: int
+    skipped: int
+    productions_created: int
+    productions_updated: int
+    items: list[ScaleImportItem]

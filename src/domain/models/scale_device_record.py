@@ -1,9 +1,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
+
+
+def parse_scale_date(fecha: str | None) -> date | None:
+    """The scale's DD/MM/YYYY date as a `date` (None when it is not one)."""
+    if not fecha:
+        return None
+    try:
+        return datetime.strptime(fecha.strip(), "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
+def scale_shift(turno: str | None, hora: str | None) -> str:
+    """AM/PM of a weighing: the scale's own `turno`, else from `hora` (HH:MM:SS)."""
+    value = (turno or "").strip().upper()
+    if value in {"AM", "PM"}:
+        return value
+    try:
+        return "PM" if int((hora or "0").split(":")[0]) >= 12 else "AM"
+    except ValueError:
+        return "AM"
 
 
 @dataclass(slots=True)
@@ -21,8 +42,18 @@ class ScaleDeviceRecord:
     matched_animal_id: UUID | None = None
     milk_production_id: UUID | None = None
     batch_id: UUID | None = None
+    record_date: date | None = None
+    status_reason: str | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def shift(self) -> str:
+        return scale_shift(self.turno, self.hora)
+
+    @property
+    def day(self) -> date | None:
+        return self.record_date or parse_scale_date(self.fecha)
 
     @classmethod
     def create(
@@ -51,6 +82,7 @@ class ScaleDeviceRecord:
             turno=turno,
             status="pending",
             batch_id=batch_id,
+            record_date=parse_scale_date(fecha),
             created_at=now,
             updated_at=now,
         )

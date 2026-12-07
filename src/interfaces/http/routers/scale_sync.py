@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, status
 from fastapi.responses import JSONResponse
 
+from src.application.use_cases.scale.import_records import refresh_production_from_records
 from src.interfaces.http.deps import get_uow
 from src.interfaces.http.schemas.scale_devices import (
     ScalePairRequest,
@@ -46,14 +47,18 @@ async def sync_records(
 
     new_records: list[ScaleDeviceRecord] = []
     updated_count = 0
+    productions_to_refresh: set = set()
     for r in payload.records:
         key = (r.id, r.fecha)
         if key in existing:
             # Overwrite device-editable fields on the existing record
-            await uow.scale_device_records.update_from_device(
+            record = await uow.scale_device_records.update_from_device(
                 existing[key], peso=Decimal(r.peso), hora=r.hora, turno=r.turno
             )
             updated_count += 1
+            # A corrected weight of an imported record fixes its production.
+            if record and record.status == "imported" and record.milk_production_id:
+                productions_to_refresh.add(record.milk_production_id)
         else:
             new_records.append(
                 ScaleDeviceRecord.create(
@@ -71,6 +76,9 @@ async def sync_records(
 
     if new_records:
         await uow.scale_device_records.add_batch(new_records)
+
+    for production_id in productions_to_refresh:
+        await refresh_production_from_records(uow, device.tenant_id, production_id)
 
     # Update device last_seen_at
     await uow.scale_devices.update_last_seen(device.id, payload.firmware_version)
