@@ -56,6 +56,16 @@ def to_response(delivery, rules) -> MilkDeliveryResponse:
     return resp
 
 
+async def _active_buyer(uow, tenant_id, buyer_id):
+    """The delivery's buyer: of this farm (404) and active (422)."""
+    buyer = await uow.buyers.get(tenant_id, buyer_id)
+    if buyer is None:
+        raise NotFound("Buyer not found")
+    if not buyer.is_active:
+        raise ValidationError("El comprador está desactivado")
+    return buyer
+
+
 async def _buyer_rules(uow, tenant_id, buyer_id):
     buyer = await uow.buyers.get(tenant_id, buyer_id)
     return rules_by_buyer([buyer]).get(buyer_id) if buyer else None
@@ -109,11 +119,7 @@ async def create_delivery(
     buyer_id = payload.buyer_id or cfg.default_buyer_id
     if buyer_id is None:
         raise ValidationError("buyer_id is required (no default buyer configured)")
-    buyer = await uow.buyers.get(context.tenant_id, buyer_id)
-    if buyer is None:
-        raise NotFound("Buyer not found")
-    if not buyer.is_active:
-        raise ValidationError("El comprador está desactivado")
+    buyer = await _active_buyer(uow, context.tenant_id, buyer_id)
     dt = payload.date_time
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
@@ -199,6 +205,9 @@ async def update_delivery(
         existing = await uow.milk_deliveries.get(context.tenant_id, _UUID(delivery_id))
         if not existing:
             raise NotFound("Delivery not found")
+        if updates.get("buyer_id", existing.buyer_id) != existing.buyer_id:
+            # Same rule as create: a buyer of this farm that is still active.
+            await _active_buyer(uow, context.tenant_id, updates["buyer_id"])
         dt = updates.get("date_time", existing.date_time)
         bid = updates.get("buyer_id", existing.buyer_id)
         vol = updates.get("volume_l", existing.volume_l)

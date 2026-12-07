@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from src.application.errors import NotFound, PermissionDenied
+from src.application.errors import NotFound, PermissionDenied, ValidationError
 from src.domain.models.buyer import Buyer
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
@@ -63,6 +63,16 @@ async def update_buyer(
         for k, v in payload.model_dump(exclude_unset=True).items()
         if v is not None or k in {"code", "contact", "quality_rules"}
     }
+    if data.get("is_active") is False:
+        # Deliveries and productions sent without buyer_id use the farm's default
+        # buyer: deactivating it would make all of them fail.
+        cfg = await uow.tenant_config.get(context.tenant_id)
+        if cfg is not None and cfg.default_buyer_id == buyer_id:
+            raise ValidationError(
+                "No se puede desactivar el comprador predeterminado de la finca. "
+                "Primero registre un precio con otro comprador para cambiar el predeterminado.",
+                details={"reason": "default_buyer"},
+            )
     if "quality_rules" in data and payload.quality_rules is not None:
         data["quality_rules"] = payload.quality_rules.model_dump(mode="json")
     if not data:
