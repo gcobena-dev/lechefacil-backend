@@ -40,6 +40,12 @@ PUBLIC_PATHS: Iterable[str] = (
 )
 
 
+def is_public_path(path: str) -> bool:
+    """A public path itself or anything below it: `/api/v1/health` and
+    `/api/v1/health/...`, but not `/api/v1/health-records`."""
+    return any(path == p or path.startswith(p.rstrip("/") + "/") for p in PUBLIC_PATHS)
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, *, settings: Settings) -> None:
         super().__init__(app)
@@ -49,7 +55,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # Let CORS preflight pass without auth checks
         if request.method == "OPTIONS":
             return await call_next(request)
-        if any(request.url.path.startswith(path) for path in PUBLIC_PATHS):
+        if is_public_path(request.url.path):
             return await call_next(request)
 
         try:
