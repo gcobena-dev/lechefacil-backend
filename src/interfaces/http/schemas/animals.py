@@ -176,6 +176,32 @@ class AnimalResponse(BaseModel):
     photos_count: int | None = None
 
 
+class AnimalSummaryResponse(BaseModel):
+    """Live reproductive and health status of one animal on `date`."""
+
+    animal_id: UUID
+    date: date
+    # NOVILLA | VACIA | SERVIDA | PRENADA | SECA | FRESCA | DESCARTE (None for males)
+    repro_status: str | None
+    days_in_milk: int | None
+    lactation_number: int | None
+    lactation_id: UUID | None
+    last_calving_date: date | None
+    last_service_id: UUID | None
+    last_service_date: date | None
+    last_service_status: str | None  # PENDING | CONFIRMED | OPEN | LOST
+    days_since_service: int | None
+    pregnant: bool
+    expected_calving_date: date | None
+    dry_off_date: date | None
+    next_heat_date: date | None
+    in_milk_withdrawal: bool
+    withdrawal_until: date | None
+    udder_status: str | None  # SANA | INFECTADA | CRONICA | CURADA
+    last_udder_test_on: date | None
+    last_weight: float | None = None  # phase 4 (weights)
+
+
 class AnimalsListResponse(BaseModel):
     items: list[AnimalResponse]
     next_cursor: str | None = None

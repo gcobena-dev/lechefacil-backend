@@ -21,6 +21,7 @@ from src.application.use_cases.animals import (
     create_animal,
     delete_animal,
     get_animal,
+    get_animal_summary,
     list_animals,
     update_animal,
 )
@@ -32,6 +33,7 @@ from src.interfaces.http.schemas.animals import (
     AnimalResponse,
     AnimalsListResponse,
     AnimalsSummary,
+    AnimalSummaryResponse,
     AnimalUpdate,
     AnimalValueResponse,
 )
@@ -387,6 +389,41 @@ async def create_animal_endpoint(
     if session_factory and events:
         background_tasks.add_task(dispatch_events, session_factory, events)
     return AnimalResponse.model_validate(data)
+
+
+@router.get("/{animal_id}/summary", response_model=AnimalSummaryResponse)
+async def get_animal_summary_endpoint(
+    animal_id: UUID,
+    date_param: DtDate | None = Query(None, alias="date"),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> AnimalSummaryResponse:
+    """Reproductive status, days in milk, key dates, withdrawal and udder (live)."""
+    s = await get_animal_summary.execute(
+        uow, context.tenant_id, animal_id, date_param or local_today()
+    )
+    h = s.herd
+    return AnimalSummaryResponse(
+        animal_id=s.animal_id,
+        date=s.date,
+        repro_status=h.repro_status,
+        days_in_milk=h.days_in_milk,
+        lactation_number=h.lactation_number,
+        lactation_id=h.lactation_id,
+        last_calving_date=h.last_calving_date,
+        last_service_id=h.last_service_id,
+        last_service_date=h.last_service_date,
+        last_service_status=h.last_service_status,
+        days_since_service=h.days_since_service,
+        pregnant=h.pregnant,
+        expected_calving_date=h.expected_calving_date,
+        dry_off_date=h.dry_off_date,
+        next_heat_date=h.next_heat_date,
+        in_milk_withdrawal=s.withdrawal_until is not None,
+        withdrawal_until=s.withdrawal_until,
+        udder_status=s.udder_status,
+        last_udder_test_on=s.last_udder_test_on,
+    )
 
 
 @router.get("/{animal_id}", response_model=AnimalResponse)
