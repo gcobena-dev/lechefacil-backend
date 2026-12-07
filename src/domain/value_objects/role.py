@@ -23,3 +23,35 @@ class Role(str, Enum):
 
     def can_read(self) -> bool:
         return self in {Role.ADMIN, Role.MANAGER, Role.WORKER, Role.VETERINARIAN}
+
+    # --- Per-action permissions (see docs/mejoras-2026-12/PLAN.md, "Roles") ---
+    # The generic helpers above stay as they are for the modules that use them;
+    # the ones below spell out the actions whose rules differ from them.
+
+    def can_record_milk(self) -> bool:
+        """Register milk productions and deliveries (also from the scale)."""
+        return self in {Role.ADMIN, Role.MANAGER, Role.WORKER}
+
+    def can_delete_milk(self) -> bool:
+        """Delete a milk production or delivery."""
+        return self in {Role.ADMIN, Role.MANAGER}
+
+    def can_write_health(self) -> bool:
+        """Create and edit health records and udder tests."""
+        return self in {Role.ADMIN, Role.MANAGER, Role.VETERINARIAN}
+
+    def can_delete_health(self) -> bool:
+        """Delete a health record."""
+        return self is Role.ADMIN
+
+    def can_void_event(self) -> bool:
+        """Void (annul) an animal event."""
+        return self in {Role.ADMIN, Role.MANAGER}
+
+    def can_manage_catalogs(self) -> bool:
+        """Milk prices, buyers and catalogs (lots, breeds)."""
+        return self in {Role.ADMIN, Role.MANAGER}
+
+    def can_manage_devices(self) -> bool:
+        """Scale devices: register, pair, rotate keys, deactivate."""
+        return self is Role.ADMIN

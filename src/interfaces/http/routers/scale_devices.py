@@ -31,7 +31,7 @@ async def register_device(
     uow=Depends(get_uow),
 ):
     """Register a new scale device. Returns the full API key (only shown once)."""
-    if not context.role.can_create():
+    if not context.role.can_manage_devices():
         raise PermissionDenied("Role not allowed to register devices")
 
     device = ScaleDevice.create(
@@ -80,7 +80,7 @@ async def update_device(
     uow=Depends(get_uow),
 ):
     """Update a scale device's configuration."""
-    if not context.role.can_update():
+    if not context.role.can_manage_devices():
         raise PermissionDenied("Role not allowed to update devices")
 
     data = payload.model_dump(exclude_unset=True)
@@ -104,7 +104,7 @@ async def deactivate_device(
     uow=Depends(get_uow),
 ):
     """Soft-delete (deactivate) a scale device."""
-    if not context.role.can_delete():
+    if not context.role.can_manage_devices():
         raise PermissionDenied("Role not allowed to delete devices")
 
     updated = await uow.scale_devices.update(context.tenant_id, device_id, {"is_active": False})
@@ -121,7 +121,7 @@ async def regenerate_api_key(
     uow=Depends(get_uow),
 ):
     """Generate a new API key for the device. Returns full key (only shown once)."""
-    if not context.role.can_update():
+    if not context.role.can_manage_devices():
         raise PermissionDenied("Role not allowed to update devices")
 
     new_key = secrets.token_hex(32)
@@ -139,7 +139,7 @@ async def generate_pairing_pin(
     uow=Depends(get_uow),
 ):
     """Generate a new pairing PIN for an existing device. Expires in 10 minutes."""
-    if not context.role.can_update():
+    if not context.role.can_manage_devices():
         raise PermissionDenied("Role not allowed to update devices")
 
     device = await uow.scale_devices.get(context.tenant_id, device_id)

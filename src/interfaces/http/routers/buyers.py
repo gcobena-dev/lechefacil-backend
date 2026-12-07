@@ -21,7 +21,7 @@ async def list_buyers(context: AuthContext = Depends(get_auth_context), uow=Depe
 async def create_buyer(
     payload: BuyerCreate, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
-    if not context.role.can_create():
+    if not context.role.can_manage_catalogs():
         raise PermissionDenied("Role not allowed to create buyers")
     buyer = Buyer.create(
         tenant_id=context.tenant_id,

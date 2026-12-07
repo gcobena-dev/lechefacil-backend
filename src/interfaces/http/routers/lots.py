@@ -32,7 +32,7 @@ async def create_lot(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
-    if not context.role.can_update():
+    if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
         raise PermissionDenied("Role not allowed to create lots")
@@ -63,7 +63,7 @@ async def update_lot(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
-    if not context.role.can_update():
+    if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
         raise PermissionDenied("Role not allowed to update lots")
@@ -102,7 +102,7 @@ async def delete_lot(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
-    if not context.role.can_delete():
+    if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
         raise PermissionDenied("Role not allowed to delete lots")

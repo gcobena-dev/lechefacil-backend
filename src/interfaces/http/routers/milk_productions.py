@@ -117,7 +117,7 @@ async def create_production(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
-    if not context.role.can_create():
+    if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create productions")
 
     # Idempotent replay: a record queued offline may already have landed and
@@ -315,7 +315,7 @@ async def create_productions_bulk(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> MilkProductionsBulkResponse:
-    if not context.role.can_create():
+    if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create productions")
     from src.domain.models.tenant_config import TenantConfig
 
@@ -646,7 +646,7 @@ async def update_production(
 async def delete_production(
     production_id: str, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
-    if not context.role.can_delete():
+    if not context.role.can_delete_milk():
         raise PermissionDenied("Role not allowed to delete productions")
     from uuid import UUID as _UUID
 
@@ -702,7 +702,7 @@ async def process_ocr_image(
     from src.domain.models.attachment import Attachment
     from src.infrastructure.services.openai_service import OpenAIService
 
-    if not context.role.can_create():
+    if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to process OCR")
 
     settings = get_settings()

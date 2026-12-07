@@ -42,7 +42,7 @@ async def create_breed(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
-    if not context.role.can_update():
+    if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
         raise PermissionDenied("Role not allowed to create breeds")
@@ -73,7 +73,7 @@ async def update_breed(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
-    if not context.role.can_update():
+    if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
         raise PermissionDenied("Role not allowed to update breeds")
@@ -125,7 +125,7 @@ async def delete_breed(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
-    if not context.role.can_delete():
+    if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
         raise PermissionDenied("Role not allowed to delete breeds")

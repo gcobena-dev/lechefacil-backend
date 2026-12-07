@@ -62,10 +62,7 @@ async def create_delivery(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
-    # Allow ADMIN, MANAGER, and WORKER to register deliveries
-    from src.domain.value_objects.role import Role
-
-    if context.role not in {Role.ADMIN, Role.MANAGER, Role.WORKER}:
+    if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create deliveries")
 
     # Idempotent replay: a delivery queued offline may already have landed and
@@ -253,7 +250,7 @@ async def update_delivery(
 async def delete_delivery(
     delivery_id: str, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
-    if not context.role.can_delete():
+    if not context.role.can_delete_milk():
         raise PermissionDenied("Role not allowed to delete deliveries")
     from uuid import UUID as _UUID
 
