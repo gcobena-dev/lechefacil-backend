@@ -310,8 +310,10 @@ async def create_productions_bulk(
     for item in payload.items:
         # Idempotent replay: this exact row already landed on a previous attempt.
         if item.client_request_id is not None:
+            # A deleted row counts too: it landed and was deleted on purpose
+            # (and re-inserting its id would break the unique index).
             prior = await uow.milk_productions.get_by_client_request_id(
-                context.tenant_id, item.client_request_id
+                context.tenant_id, item.client_request_id, include_deleted=True
             )
             if prior is not None:
                 skipped.append(
@@ -531,6 +533,9 @@ async def delete_production(
     ok = await uow.milk_productions.delete(context.tenant_id, UUID(production_id))
     if not ok:
         raise NotFound("Production not found")
+    # Scale weighings imported into it go back to pending, so they can be
+    # imported again or mapped to another animal.
+    await uow.scale_device_records.release_production(context.tenant_id, UUID(production_id))
     await uow.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

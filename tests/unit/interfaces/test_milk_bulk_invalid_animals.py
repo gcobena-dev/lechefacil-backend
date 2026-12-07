@@ -71,3 +71,25 @@ async def test_invalid_animals_are_skipped_and_the_rest_created(tmp_path):
         async with SQLAlchemyUnitOfWork(factory) as uow:
             saved = await uow.milk_productions.get(TENANT, out.items[0].id)
             assert saved is not None and saved.animal_id == cow.id
+
+
+async def test_replay_of_a_deleted_row_is_already_applied(tmp_path):
+    async with sqlite_session_factory(tmp_path / "bulk.db") as factory:
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            cow = make_animal(TENANT, "V-1")
+            uow.session.add(cow)
+            await uow.session.flush()
+            row = make_production(TENANT, cow.id, DAY, "4")
+            row.client_request_id = crid = uuid4()
+            row.deleted_at = datetime.now(UTC)
+            uow.session.add(row)
+            await uow.commit()
+        payload = MilkProductionsBulkCreate(
+            date=DAY,
+            on_conflict="skip",
+            items=[{"animal_id": cow.id, "input_quantity": "6", "client_request_id": crid}],
+        )
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            out = await create_productions_bulk(payload, BackgroundTasks(), None, _ctx(), uow)
+        assert out.items == []
+        assert [s.reason for s in out.skipped] == ["already_applied"]

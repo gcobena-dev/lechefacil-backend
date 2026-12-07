@@ -163,3 +163,61 @@ async def test_a_later_weighing_joins_the_production_of_its_milking(scale_farm):
     async with SQLAlchemyUnitOfWork(factory) as uow:
         production = await uow.milk_productions.get(TENANT, out1.items[0].milk_production_id)
         assert production.input_quantity == Decimal("9")
+
+
+async def test_deleting_the_production_sends_its_records_back_to_pending(scale_farm):
+    factory, device, cow, _, _ = scale_farm
+    recs = [
+        record("V-12", "6", rid=1, device=device.id),
+        record("V-12", "2", rid=2, device=device.id),
+    ]
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        await uow.scale_device_records.add_batch(recs)
+        await uow.commit()
+    first = await _import(factory, device.id)
+    old_id = first.items[0].milk_production_id
+
+    # What DELETE /milk-productions/{id} does.
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        assert await uow.milk_productions.delete(TENANT, old_id)
+        assert await uow.scale_device_records.release_production(TENANT, old_id) == 2
+        await uow.commit()
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        back = await uow.scale_device_records.get_many(TENANT, device.id, [r.id for r in recs])
+        assert {(r.status, r.milk_production_id) for r in back} == {("pending", None)}
+
+    # Re-imported: a new production, with a fresh client_request_id because
+    # the deleted one still holds the first record's id (no IntegrityError).
+    again = await _import(factory, device.id)
+    assert again.productions_created == 1
+    new_id = again.items[0].milk_production_id
+    assert new_id != old_id
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        production = await uow.milk_productions.get(TENANT, new_id)
+        assert production.input_quantity == Decimal("8")
+        assert production.client_request_id not in (None, recs[0].id)
+
+
+async def test_imported_records_of_a_deleted_production_are_pending_again(scale_farm):
+    """Productions deleted before the release existed: their records are retried."""
+    factory, device, cow, _, manual = scale_farm
+    rec = record("V-12", "6", rid=1, device=device.id)
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        await uow.scale_device_records.add_batch([rec])
+        await uow.commit()
+    first = await _import(factory, device.id)
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        await uow.milk_productions.delete(TENANT, first.items[0].milk_production_id)
+        await uow.commit()
+
+    # Picked by the pending import of the range...
+    again = await _import(factory, device.id, date_from=DAY, date_to=DAY)
+    assert [i.status for i in again.items] == ["imported"]
+    assert again.items[0].milk_production_id != first.items[0].milk_production_id
+    # ...and an explicit record id re-maps it (here onto a cow with a manual
+    # record that day, so it is rejected instead of skipped as already imported).
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        await uow.milk_productions.delete(TENANT, again.items[0].milk_production_id)
+        await uow.commit()
+    remap = await _import(factory, device.id, mappings={rec.id: manual.id})
+    assert [(i.status, i.animal_id) for i in remap.items] == [("rejected", manual.id)]

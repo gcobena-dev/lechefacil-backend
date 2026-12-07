@@ -82,16 +82,20 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
         return self._to_domain(orm) if orm else None
 
     async def get_by_client_request_id(
-        self, tenant_id: UUID, client_request_id: UUID
+        self, tenant_id: UUID, client_request_id: UUID, *, include_deleted: bool = False
     ) -> MilkProduction | None:
-        """Look up a record by the id the device generated, for idempotent replay."""
-        result = await self.session.execute(
-            select(MilkProductionORM).where(
-                MilkProductionORM.tenant_id == tenant_id,
-                MilkProductionORM.client_request_id == client_request_id,
-                MilkProductionORM.deleted_at.is_(None),
-            )
-        )
+        """Look up a record by the id the device generated, for idempotent replay.
+
+        The unique index also covers deleted rows: `include_deleted=True` tells
+        whether the id is taken at all.
+        """
+        conds = [
+            MilkProductionORM.tenant_id == tenant_id,
+            MilkProductionORM.client_request_id == client_request_id,
+        ]
+        if not include_deleted:
+            conds.append(MilkProductionORM.deleted_at.is_(None))
+        result = await self.session.execute(select(MilkProductionORM).where(*conds))
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
 

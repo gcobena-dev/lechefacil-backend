@@ -11,13 +11,16 @@ scale's date (DD/MM/YYYY) and time, and its shift. Importing:
 3. groups the weighings of the same animal, day and shift and adds them up
    (an animal weighed in two buckets is one milking);
 4. creates one production per group (`client_request_id` = id of the group's
-   first record, so a retried import does not create it twice), or adds the
-   weighings to the production a previous import created for that milking;
+   first record, so a retried import does not create it twice; a fresh id
+   when a deleted production already took it), or adds the weighings to the
+   production a previous import created for that milking;
 5. marks every record `imported` (with its production) or `rejected` (with
    the reason).
 
 When the scale later resends a corrected weight of an imported record,
-`refresh_production_from_records` recomputes that production.
+`refresh_production_from_records` recomputes that production. Deleting a
+production sends its records back to pending; an `imported` record whose
+production is deleted is treated as pending too (older deletions).
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from src.application.errors import NotFound, ValidationError
 from src.application.interfaces.unit_of_work import UnitOfWork
@@ -166,9 +169,15 @@ async def execute(
     for record in await records_repo.get_many(tenant_id, device.id, missing):
         by_id[record.id] = record
 
+    # An "imported" record whose production was deleted since is pending again.
+    alive: dict[UUID, bool] = {}
+    for pid in {r.milk_production_id for r in by_id.values() if r.status == "imported"}:
+        production = await uow.milk_productions.get(tenant_id, pid) if pid else None
+        alive[pid] = production is not None
+
     to_import: list[ScaleDeviceRecord] = []
     for record in by_id.values():
-        if record.status == "imported":
+        if record.status == "imported" and alive.get(record.milk_production_id):
             out.items.append(
                 ImportedRecordResult(
                     record_id=record.id,
@@ -229,6 +238,13 @@ async def execute(
 
         first = records[0]
         production = await uow.milk_productions.get_by_client_request_id(tenant_id, first.id)
+        # A deleted production may still own that id (the unique index covers
+        # deleted rows): the new one then gets a fresh id.
+        client_request_id = first.id
+        if production is None and await uow.milk_productions.get_by_client_request_id(
+            tenant_id, first.id, include_deleted=True
+        ):
+            client_request_id = uuid4()
         created = False
         if production is None:
             same = await uow.milk_productions.list(
@@ -269,7 +285,7 @@ async def execute(
                     currency=price.currency,
                     amount=price.amount_for(volume_l),
                     notes=f"Balanza: {device.name}",
-                    client_request_id=first.id,
+                    client_request_id=client_request_id,
                     recorded_by=payload.recorded_by,
                 )
             )

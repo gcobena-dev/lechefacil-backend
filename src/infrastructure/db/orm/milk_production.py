@@ -23,6 +23,7 @@ class MilkProductionORM(Base):
             "client_request_id",
             unique=True,
             postgresql_where=text("client_request_id IS NOT NULL"),
+            sqlite_where=text("client_request_id IS NOT NULL"),
         ),
         # One production per animal, day and shift. The router still checks this
         # to return a friendly conflict list, but the index is what actually
@@ -35,6 +36,8 @@ class MilkProductionORM(Base):
             "shift",
             unique=True,
             postgresql_where=text("deleted_at IS NULL AND animal_id IS NOT NULL"),
+            # Same partial index in the SQLite unit tests.
+            sqlite_where=text("deleted_at IS NULL AND animal_id IS NOT NULL"),
         ),
     )
 

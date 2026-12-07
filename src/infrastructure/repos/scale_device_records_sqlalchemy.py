@@ -3,10 +3,11 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.models.scale_device_record import ScaleDeviceRecord
+from src.infrastructure.db.orm.milk_production import MilkProductionORM
 from src.infrastructure.db.orm.scale_device_record import ScaleDeviceRecordORM
 
 
@@ -215,7 +216,14 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         conds = [
             ScaleDeviceRecordORM.tenant_id == tenant_id,
             ScaleDeviceRecordORM.device_id == device_id,
-            ScaleDeviceRecordORM.status.in_(statuses),
+            or_(
+                ScaleDeviceRecordORM.status.in_(statuses),
+                # Imported into a production that was deleted since: pending again.
+                and_(
+                    ScaleDeviceRecordORM.status == "imported",
+                    ~self._production_alive(),
+                ),
+            ),
         ]
         if date_from is not None:
             conds.append(ScaleDeviceRecordORM.record_date >= date_from)
@@ -227,6 +235,35 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
             .order_by(ScaleDeviceRecordORM.record_date, ScaleDeviceRecordORM.device_record_id)
         )
         return [self._to_domain(r) for r in result.scalars().all()]
+
+    @staticmethod
+    def _production_alive():
+        """The record's production exists and is not deleted (SQL condition)."""
+        return (
+            select(MilkProductionORM.id)
+            .where(
+                MilkProductionORM.id == ScaleDeviceRecordORM.milk_production_id,
+                MilkProductionORM.deleted_at.is_(None),
+            )
+            .exists()
+        )
+
+    async def release_production(self, tenant_id: UUID, production_id: UUID) -> int:
+        """Send the records imported into a (deleted) production back to pending."""
+        result = await self.session.execute(
+            update(ScaleDeviceRecordORM)
+            .where(
+                ScaleDeviceRecordORM.tenant_id == tenant_id,
+                ScaleDeviceRecordORM.milk_production_id == production_id,
+            )
+            .values(
+                status="pending",
+                milk_production_id=None,
+                matched_animal_id=None,
+                status_reason=None,
+            )
+        )
+        return result.rowcount or 0
 
     async def list_by_production(
         self, tenant_id: UUID, production_id: UUID
