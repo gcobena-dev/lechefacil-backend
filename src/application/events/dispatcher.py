@@ -33,7 +33,12 @@ async def dispatch_events(session_factory, events: Iterable[object]) -> None:
     Dispatch events post-commit. Uses a transient session for reads and sending notifications.
     Safe to call in a background task.
     """
-    events = list(events)
+    # The same event object handed over twice must notify once.
+    unique: list = []
+    for event in events:
+        if not any(event is seen for seen in unique):
+            unique.append(event)
+    events = unique
     if not events:
         return
 
@@ -94,21 +99,32 @@ async def dispatch_events(session_factory, events: Iterable[object]) -> None:
                 )
 
 
+async def _recipients(uow: SQLAlchemyUnitOfWork, tenant_id, exclude=None) -> list:
+    """Each member user of the tenant once (a notification is per user; push
+    then reaches each of that user's devices)."""
+    users_with_roles, _total = await uow.users.list_by_tenant(tenant_id, page=1, limit=1000)
+    seen: set = set()
+    out = []
+    for uwr in users_with_roles:
+        uid = uwr.user.id
+        if uid == exclude or uid in seen:
+            continue
+        seen.add(uid)
+        out.append(uid)
+    return out
+
+
 async def _send_to_all_users_except_actor(
     uow: SQLAlchemyUnitOfWork, tenant_id, actor_user_id, send_cb
 ):
-    users_with_roles, _total = await uow.users.list_by_tenant(tenant_id, page=1, limit=1000)
-    for uwr in users_with_roles:
-        if uwr.user.id == actor_user_id:
-            continue
-        await send_cb(uwr.user.id)
+    for user_id in await _recipients(uow, tenant_id, exclude=actor_user_id):
+        await send_cb(user_id)
 
 
 async def _send_to_all_users(uow: SQLAlchemyUnitOfWork, tenant_id, send_cb):
     """Broadcast to ALL users in the tenant (including actor). Used for system alerts."""
-    users_with_roles, _total = await uow.users.list_by_tenant(tenant_id, page=1, limit=1000)
-    for uwr in users_with_roles:
-        await send_cb(uwr.user.id)
+    for user_id in await _recipients(uow, tenant_id):
+        await send_cb(user_id)
 
 
 async def _handle_delivery_recorded(
