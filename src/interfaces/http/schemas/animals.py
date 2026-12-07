@@ -199,7 +199,9 @@ class AnimalSummaryResponse(BaseModel):
     withdrawal_until: date | None
     udder_status: str | None  # SANA | INFECTADA | CRONICA | CURADA
     last_udder_test_on: date | None
-    last_weight: float | None = None  # phase 4 (weights)
+    last_weight: float | None = None  # kg, latest weighing on or before `date`
+    last_weight_date: date | None = None
+    adg_last_kg_day: float | None = None  # kg/day between the last two weighings
 
 
 class AnimalsListResponse(BaseModel):

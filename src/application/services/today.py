@@ -15,7 +15,8 @@ into sections with stable keys (in this order):
 | protocols_due     | protocol applications and vaccine doses due by D + 7       |
 | production_drop   | 3-day average < 80 % of the previous 14 days               |
 | udder             | latest udder tests INFECTADA or CRONICA                    |
-| heifers_ready     | NOVILLA (never served) aged 15 months or more              |
+| heifers_ready     | NOVILLA aged >= min months and weighing >= min kg (farm    |
+|                   | settings, 15 months / 350 kg); never weighed: age only     |
 | scale_unsynced    | active scale not seen for more than 24 hours               |
 
 Item severity (the section takes the worst of its items):
@@ -55,6 +56,12 @@ from src.application.services.production_drop import (
     window as drop_window,
 )
 from src.application.services.udder_health import AnimalUdderStatus, load_udder_status
+from src.application.services.weights import (
+    DEFAULT_MIN_BREEDING_WEIGHT_KG,
+    breeding_readiness,
+    breeding_settings,
+    stats_by_animal,
+)
 from src.domain.models.animal import Animal
 from src.domain.models.animal_status import INACTIVE_STATUS_CODES
 from src.domain.models.udder_test import UdderStatus
@@ -427,15 +434,33 @@ def udder_items(animals, udder: dict[UUID, AnimalUdderStatus]) -> list[TodayItem
     return items
 
 
-def heifer_items(animals, herd, on_date: date) -> list[TodayItem]:
+def heifer_items(
+    animals,
+    herd,
+    on_date: date,
+    weights: dict | None = None,
+    min_months: int = HEIFER_READY_MONTHS,
+    min_weight_kg=DEFAULT_MIN_BREEDING_WEIGHT_KG,
+) -> list[TodayItem]:
+    """NOVILLA ready to breed: age >= min and last weight >= min (or, never
+    weighed, by age alone with a note). `weights` = {animal_id: WeightStats}."""
     items = []
+    weights = weights or {}
     for aid, st in herd.items():
         animal = animals.get(aid)
         if animal is None or st.repro_status != ReproStatus.NOVILLA or animal.birth_date is None:
             continue
         months = age_in_months(animal.birth_date, on_date)
-        if months >= HEIFER_READY_MONTHS:
-            items.append(_item(animal, f"{months} meses, sin servicio", "info", days=months))
+        stats = weights.get(aid)
+        kg = stats.last_weight_kg if stats else None
+        r = breeding_readiness(months, kg, min_months, min_weight_kg)
+        if not r.ready:
+            continue
+        if kg is None:
+            detail = f"{months} meses, sin servicio (sin peso registrado)"
+        else:
+            detail = f"{months} meses, {kg:.0f} kg, sin servicio"
+        items.append(_item(animal, detail, "info", days=months))
     items.sort(key=lambda i: -(i.days or 0))
     return items
 
@@ -512,6 +537,11 @@ async def build_today(uow, tenant_id: UUID, on_date: date, now: datetime | None 
     vaccinations = await _pending_vaccine_doses(uow, tenant_id, on_date)
     udder = await load_udder_status(uow, tenant_id, on_date=on_date)
     devices = await uow.scale_devices.list_for_tenant(tenant_id)
+    min_months, min_kg = await breeding_settings(uow, tenant_id)
+    heifer_ids = [aid for aid, st in herd.items() if st.repro_status == ReproStatus.NOVILLA]
+    heifer_weights = stats_by_animal(
+        await uow.animal_weights.list(tenant_id, animal_ids=heifer_ids), on_date
+    )
 
     repro = reproduction_sections(animals, herd, on_date)
     by_key = {
@@ -521,7 +551,7 @@ async def build_today(uow, tenant_id: UUID, on_date: date, now: datetime | None 
         "protocols_due": protocol_items(due, vaccinations, animals, on_date),
         "production_drop": drop_items(animals, herd, productions, on_date),
         "udder": udder_items(animals, udder),
-        "heifers_ready": heifer_items(animals, herd, on_date),
+        "heifers_ready": heifer_items(animals, herd, on_date, heifer_weights, min_months, min_kg),
         "scale_unsynced": scale_items(devices, now),
     }
     sections = [TodaySection(key, by_key[key]) for key in SECTION_KEYS]

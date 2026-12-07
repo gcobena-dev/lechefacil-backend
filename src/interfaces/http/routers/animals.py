@@ -423,6 +423,9 @@ async def get_animal_summary_endpoint(
         withdrawal_until=s.withdrawal_until,
         udder_status=s.udder_status,
         last_udder_test_on=s.last_udder_test_on,
+        last_weight=s.last_weight,
+        last_weight_date=s.last_weight_date,
+        adg_last_kg_day=s.adg_last_kg_day,
     )
 
 

@@ -12,6 +12,7 @@ from src.interfaces.http.schemas.tenant_settings import (
     TenantIdentityResponse,
     TenantIdentityUpdate,
 )
+from src.interfaces.http.schemas.weights import BreedingSettings, BreedingSettingsUpdate
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -79,3 +80,34 @@ async def update_tenant_identity(
         updated = await uow.tenant_config.upsert(cfg)
     await uow.commit()
     return TenantIdentityResponse.model_validate(updated)
+
+
+@router.get("/breeding", response_model=BreedingSettings)
+async def get_breeding_settings(
+    context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
+):
+    """When a heifer is ready to breed (age and weight), used by /dashboard/today."""
+    from src.application.services.weights import breeding_settings
+
+    months, kg = await breeding_settings(uow, context.tenant_id)
+    return BreedingSettings(min_breeding_age_months=months, min_breeding_weight_kg=kg)
+
+
+@router.put("/breeding", response_model=BreedingSettings)
+async def update_breeding_settings(
+    payload: BreedingSettingsUpdate,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    from src.application.services.weights import breeding_settings
+
+    if not context.role.can_manage_users():
+        raise PermissionDenied("Only admin can update breeding settings")
+    updates = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None}
+    if updates:
+        updated = await uow.tenant_config.update(context.tenant_id, updates)
+        if not updated:
+            await uow.tenant_config.upsert(TenantConfig(tenant_id=context.tenant_id, **updates))
+        await uow.commit()
+    months, kg = await breeding_settings(uow, context.tenant_id)
+    return BreedingSettings(min_breeding_age_months=months, min_breeding_weight_kg=kg)
