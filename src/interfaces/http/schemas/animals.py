@@ -161,6 +161,12 @@ class AnimalResponse(BaseModel):
     in_milk_withdrawal: bool = False
     withdrawal_until: date | None = None
 
+    # Reproduction, computed live (today, Ecuador) from lactations and services.
+    # repro_status: NOVILLA | VACIA | SERVIDA | PRENADA | SECA | FRESCA | DESCARTE
+    repro_status: str | None = None
+    days_in_milk: int | None = None
+    lactation_number: int | None = None
+
     created_at: datetime
     updated_at: datetime
     version: int

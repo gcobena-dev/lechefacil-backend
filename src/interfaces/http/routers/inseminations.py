@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 
 from src.application.errors import PermissionDenied
 from src.application.events.dispatcher import dispatch_events
@@ -136,33 +136,30 @@ async def distinct_technicians_endpoint(
 
 @router.get("/pending-checks", response_model=list[InseminationResponse])
 async def pending_pregnancy_checks_endpoint(
-    min_days: int = 35,
-    max_days: int = 50,
+    min_days: int = Query(35, ge=0),
+    max_days: int | None = Query(
+        None, ge=0, description="Upper age in days; omit to include overdue services"
+    ),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
-    items = await get_pending_pregnancy_checks.execute(
+    """PENDING services >= min_days old that are still the cow's current cycle."""
+    pending = await get_pending_pregnancy_checks.execute(
         uow, context.tenant_id, min_days=min_days, max_days=max_days
     )
-
-    # Enrich with animal tag/name and sire name
-    animal_ids = {ins.animal_id for ins in items}
-    animals_map = {}
-    for aid in animal_ids:
-        animal = await uow.animals.get(context.tenant_id, aid)
-        if animal:
-            animals_map[aid] = animal
-
-    sire_ids = {ins.sire_catalog_id for ins in items if ins.sire_catalog_id}
+    items = [p.insemination for p in pending]
+    animals_map = await uow.animals.get_many(context.tenant_id, {i.animal_id for i in items})
     sires_map = {}
-    for sid in sire_ids:
+    for sid in {ins.sire_catalog_id for ins in items if ins.sire_catalog_id}:
         sire = await uow.sire_catalog.get(context.tenant_id, sid)
         if sire:
             sires_map[sid] = sire
 
     enriched = []
-    for ins in items:
+    for p in pending:
+        ins = p.insemination
         data = InseminationResponse.model_validate(ins)
+        data.days_since_service = p.days_since_service
         animal = animals_map.get(ins.animal_id)
         if animal:
             data.animal_tag = animal.tag
@@ -171,7 +168,6 @@ async def pending_pregnancy_checks_endpoint(
         if sire:
             data.sire_name = sire.name
         enriched.append(data)
-
     return enriched
 
 

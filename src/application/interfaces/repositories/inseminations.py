@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -42,7 +42,8 @@ class InseminationsRepository(Protocol):
         self,
         tenant_id: UUID,
         min_days: int = 35,
-        max_days: int = 50,
+        max_days: int | None = None,
+        on_date: date | None = None,
     ) -> list[Insemination]: ...
 
     async def get_latest_confirmed(

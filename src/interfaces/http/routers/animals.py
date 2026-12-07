@@ -16,6 +16,7 @@ from fastapi import (
 )
 
 from src.application.events.dispatcher import dispatch_events
+from src.application.services.herd_status import load_herd_status
 from src.application.use_cases.animals import (
     create_animal,
     delete_animal,
@@ -40,6 +41,7 @@ from src.interfaces.http.schemas.attachments import (
     PresignUploadRequest,
     PresignUploadResponse,
 )
+from src.utils.datetime_tz import local_today
 
 router = APIRouter(prefix="/animals", tags=["animals"])
 
@@ -114,7 +116,7 @@ async def list_animals_endpoint(
     ),
     sort_by: str | None = Query(
         None,
-        description="Sort by one of: tag, name, breed, age, lot, classification",
+        description=("Sort by one of: tag, name, breed, age, lot, classification, days_in_milk"),
     ),
     sort_dir: str | None = Query(None, description="Sort direction: asc or desc (default asc)"),
     status_codes: list[str] = Query(
@@ -133,6 +135,10 @@ async def list_animals_endpoint(
     sex: str | None = Query(None, description="CSV: FEMALE,MALE"),
     labels: str | None = Query(None, description="CSV of animal labels"),
     in_milk_withdrawal: bool | None = Query(None),
+    repro_status: str | None = Query(
+        None,
+        description="CSV of NOVILLA,VACIA,SERVIDA,PRENADA,SECA,FRESCA,DESCARTE (live)",
+    ),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalsListResponse:
@@ -187,6 +193,7 @@ async def list_animals_endpoint(
         labels=_csv(labels),
         in_milk_withdrawal=in_milk_withdrawal,
         include_summary=True,
+        repro_statuses=_csv(repro_status),
     )
     # Enrich with primary_photo_url, photos_count, and
     # status fields (code, text, description)
@@ -211,6 +218,13 @@ async def list_animals_endpoint(
 
     withdrawals = await uow.health_records.withdrawals_by_animal(
         context.tenant_id, animal_ids=[item.id for item in result.items]
+    )
+    herd_status = await load_herd_status(
+        uow,
+        context.tenant_id,
+        result.items,
+        local_today(),
+        status_code_by_id={sid: st.code for sid, st in status_by_id.items()},
     )
     enriched_items = []
     for item in result.items:
@@ -252,6 +266,11 @@ async def list_animals_endpoint(
         data["photos_count"] = count
         data["withdrawal_until"] = withdrawals.get(item.id)
         data["in_milk_withdrawal"] = item.id in withdrawals
+        hs = herd_status.get(item.id)
+        if hs:
+            data["repro_status"] = hs.repro_status
+            data["days_in_milk"] = hs.days_in_milk
+            data["lactation_number"] = hs.lactation_number
         enriched_items.append(AnimalResponse.model_validate(data))
     items = enriched_items
     next_cursor = str(result.next_cursor) if result.next_cursor else None
@@ -435,6 +454,11 @@ async def get_animal_endpoint(
     )
     data["withdrawal_until"] = withdrawals.get(result.id)
     data["in_milk_withdrawal"] = result.id in withdrawals
+    hs = (await load_herd_status(uow, context.tenant_id, [result], local_today())).get(result.id)
+    if hs:
+        data["repro_status"] = hs.repro_status
+        data["days_in_milk"] = hs.days_in_milk
+        data["lactation_number"] = hs.lactation_number
     return AnimalResponse.model_validate(data)
 
 

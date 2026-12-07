@@ -223,6 +223,22 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
         result = await self.session.execute(stmt)
         return {r.animal_id: r.last_calving for r in result.all()}
 
+    async def list_started_by(
+        self, tenant_id: UUID, on_date: date, *, animal_ids: list[UUID] | None = None
+    ) -> list[Lactation]:
+        """Lactations that started on or before `on_date` (batch, for live status)."""
+        if animal_ids is not None and not animal_ids:
+            return []
+        stmt = (
+            select(LactationORM)
+            .where(LactationORM.tenant_id == tenant_id)
+            .where(LactationORM.start_date <= on_date)
+        )
+        if animal_ids is not None:
+            stmt = stmt.where(LactationORM.animal_id.in_(list(set(animal_ids))))
+        result = await self.session.execute(stmt)
+        return [self._to_domain(orm) for orm in result.scalars().all()]
+
     async def find_by_date(
         self, tenant_id: UUID, animal_id: UUID, target_date: date
     ) -> Lactation | None:

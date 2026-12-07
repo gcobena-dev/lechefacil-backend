@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import asc, case, desc, func, literal_column, select
@@ -215,20 +215,32 @@ class InseminationsSQLAlchemyRepository:
         self,
         tenant_id: UUID,
         min_days: int = 35,
-        max_days: int = 50,
+        max_days: int | None = None,
+        on_date: date | None = None,
     ) -> list[Insemination]:
-        now = datetime.now(UTC)
-        min_date = now - timedelta(days=max_days)
-        max_date = now - timedelta(days=min_days)
+        """PENDING services at least `min_days` old (Ecuador days).
+
+        `max_days=None` keeps the overdue ones too (no upper age).
+        """
+        from src.infrastructure.repos.health_records_sqlalchemy import (
+            day_end_utc,
+            day_start_utc,
+        )
+        from src.utils.datetime_tz import local_today
+
+        today = on_date or local_today()
         stmt = (
             select(InseminationORM)
             .where(InseminationORM.tenant_id == tenant_id)
             .where(InseminationORM.pregnancy_status == PregnancyStatus.PENDING.value)
-            .where(InseminationORM.service_date >= min_date)
-            .where(InseminationORM.service_date <= max_date)
+            .where(InseminationORM.service_date < day_end_utc(today - timedelta(days=min_days)))
             .where(InseminationORM.deleted_at.is_(None))
             .order_by(InseminationORM.service_date)
         )
+        if max_days is not None:
+            stmt = stmt.where(
+                InseminationORM.service_date >= day_start_utc(today - timedelta(days=max_days))
+            )
         result = await self.session.execute(stmt)
         return [self._to_domain(orm) for orm in result.scalars().all()]
 
@@ -271,6 +283,28 @@ class InseminationsSQLAlchemyRepository:
             .where(InseminationORM.deleted_at.is_(None))
             .order_by(InseminationORM.service_date.desc())
         )
+        result = await self.session.execute(stmt)
+        return [self._to_domain(orm) for orm in result.scalars().all()]
+
+    async def list_services_up_to(
+        self, tenant_id: UUID, on_date: date, *, animal_ids: list[UUID] | None = None
+    ) -> list[Insemination]:
+        """Services recorded on or before `on_date` (Ecuador day), not deleted.
+
+        Portable (no DISTINCT ON): the caller keeps the latest per animal.
+        """
+        from src.infrastructure.repos.health_records_sqlalchemy import day_end_utc
+
+        if animal_ids is not None and not animal_ids:
+            return []
+        stmt = (
+            select(InseminationORM)
+            .where(InseminationORM.tenant_id == tenant_id)
+            .where(InseminationORM.deleted_at.is_(None))
+            .where(InseminationORM.service_date < day_end_utc(on_date))
+        )
+        if animal_ids is not None:
+            stmt = stmt.where(InseminationORM.animal_id.in_(list(set(animal_ids))))
         result = await self.session.execute(stmt)
         return [self._to_domain(orm) for orm in result.scalars().all()]
 

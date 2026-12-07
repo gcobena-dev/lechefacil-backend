@@ -78,6 +78,8 @@ class InseminationResponse(BaseModel):
     expected_calving_date: date | None
     calving_event_id: UUID | None
     notes: str | None
+    #: Days since the service (only in /pending-checks).
+    days_since_service: int | None = None
     created_at: datetime
     updated_at: datetime
     version: int

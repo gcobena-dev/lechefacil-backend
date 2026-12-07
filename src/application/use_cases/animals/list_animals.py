@@ -5,8 +5,10 @@ from uuid import UUID
 
 from src.application.errors import ValidationError
 from src.application.interfaces.unit_of_work import UnitOfWork
+from src.application.services.herd_status import AnimalHerdStatus, load_herd_status
 from src.domain.models.animal import Animal
 from src.domain.models.animal_status import INACTIVE_STATUS_CODES
+from src.utils.datetime_tz import local_today
 
 
 @dataclass(slots=True)
@@ -25,6 +27,38 @@ class ListAnimalsResult:
     next_cursor: UUID | None
     total: int | None = None
     summary: AnimalsSummaryData | None = None
+
+
+def filter_and_sort_by_herd_status(
+    animals: list[Animal],
+    status_by_animal: dict[UUID, AnimalHerdStatus],
+    *,
+    repro_statuses: list[str] | None,
+    sort_by: str | None,
+    sort_dir: str | None,
+) -> list[Animal]:
+    """Filter by live reproductive status and/or sort by days in milk.
+
+    Animals without days in milk (dry, heifers, males) always go last.
+    """
+    out = animals
+    if repro_statuses:
+        wanted = {s.upper() for s in repro_statuses}
+        out = [
+            a
+            for a in out
+            if (st := status_by_animal.get(a.id)) is not None and st.repro_status in wanted
+        ]
+    if (sort_by or "").lower() == "days_in_milk":
+        reverse = (sort_dir or "asc").lower() == "desc"
+
+        def dim(a: Animal) -> int | None:
+            st = status_by_animal.get(a.id)
+            return st.days_in_milk if st else None
+
+        with_dim = sorted((a for a in out if dim(a) is not None), key=dim, reverse=reverse)
+        out = with_dim + [a for a in out if dim(a) is None]
+    return list(out)
 
 
 async def _resolve_names(entities, ids: list[UUID]) -> list[str]:
@@ -86,6 +120,7 @@ async def execute(
     labels: list[str] | None = None,
     in_milk_withdrawal: bool | None = None,
     include_summary: bool = False,
+    repro_statuses: list[str] | None = None,
 ) -> ListAnimalsResult:
     if limit <= 0 or limit > 500:
         raise ValidationError("limit must be between 1 and 500")
@@ -122,24 +157,49 @@ async def execute(
         in_milk_withdrawal=in_milk_withdrawal,
     )
 
-    items, next_cursor = await uow.animals.list(
-        tenant_id,
-        limit=limit,
-        cursor=cursor,
-        offset=offset,
-        status_ids=status_ids,
-        sort_by=sort_by,
-        sort_dir=sort_dir,
-        search=search,
-        **filter_kwargs,
-    )
-
-    # Get total count when using offset pagination
-    total = None
-    if offset is not None:
-        total = await uow.animals.count(
-            tenant_id, status_ids=status_ids, search=search, **filter_kwargs
+    live_mode = bool(repro_statuses) or (sort_by or "").lower() == "days_in_milk"
+    if live_mode:
+        # The reproductive status and days in milk are computed live, not
+        # stored, so this filter/sort runs over the whole (already filtered)
+        # herd in memory and paginates by offset. `next_cursor` is None.
+        everything = await uow.animals.list(
+            tenant_id,
+            status_ids=status_ids,
+            sort_by="tag",
+            sort_dir="asc",
+            search=search,
+            **filter_kwargs,
         )
+        status_by_animal = await load_herd_status(uow, tenant_id, everything, local_today())
+        items = filter_and_sort_by_herd_status(
+            everything,
+            status_by_animal,
+            repro_statuses=repro_statuses,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        )
+        total = len(items)
+        start = offset or 0
+        items, next_cursor = items[start : start + limit], None
+    else:
+        items, next_cursor = await uow.animals.list(
+            tenant_id,
+            limit=limit,
+            cursor=cursor,
+            offset=offset,
+            status_ids=status_ids,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            search=search,
+            **filter_kwargs,
+        )
+
+        # Get total count when using offset pagination
+        total = None
+        if offset is not None:
+            total = await uow.animals.count(
+                tenant_id, status_ids=status_ids, search=search, **filter_kwargs
+            )
 
     summary = None
     if include_summary:
