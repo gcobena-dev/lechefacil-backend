@@ -160,16 +160,29 @@ async def check_expected_calvings(session_factory, days_ahead: int = 7) -> None:
 SCHEDULER_LOCK_ID = 0x6C66736368656400
 
 
-async def run_daily_tasks(engine, session_factory) -> bool:
-    """Run the daily tasks if no other process is running them.
+async def _morning_jobs(session_factory) -> None:
+    from src.infrastructure.scheduler.today_tasks import run_morning_alerts
+
+    await check_pending_pregnancy_checks(session_factory)
+    await check_expected_calvings(session_factory)
+    await run_morning_alerts(session_factory)
+
+
+async def _evening_jobs(session_factory) -> None:
+    from src.infrastructure.scheduler.today_tasks import run_evening_alerts
+
+    await run_evening_alerts(session_factory)
+
+
+async def _run_locked(engine, session_factory, jobs) -> bool:
+    """Run `jobs` if no other process is running scheduled tasks.
 
     On PostgreSQL a session-level `pg_try_advisory_lock` held on its own
     connection makes only one process (of several workers or replicas) run
     them; the others skip. Returns whether this process ran them.
     """
     if engine is None or engine.dialect.name != "postgresql":
-        await check_pending_pregnancy_checks(session_factory)
-        await check_expected_calvings(session_factory)
+        await jobs(session_factory)
         return True
     async with engine.connect() as conn:
         got = await conn.scalar(text("SELECT pg_try_advisory_lock(:id)"), {"id": SCHEDULER_LOCK_ID})
@@ -178,9 +191,18 @@ async def run_daily_tasks(engine, session_factory) -> bool:
             logger.info("Scheduled tasks already running in another process; skipping")
             return False
         try:
-            await check_pending_pregnancy_checks(session_factory)
-            await check_expected_calvings(session_factory)
+            await jobs(session_factory)
             return True
         finally:
             await conn.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": SCHEDULER_LOCK_ID})
             await conn.commit()
+
+
+async def run_daily_tasks(engine, session_factory) -> bool:
+    """06:00 Ecuador: reproduction reminders and the morning "Hoy" alerts."""
+    return await _run_locked(engine, session_factory, _morning_jobs)
+
+
+async def run_evening_tasks(engine, session_factory) -> bool:
+    """20:00 Ecuador: shifts with cows still without a milk record."""
+    return await _run_locked(engine, session_factory, _evening_jobs)

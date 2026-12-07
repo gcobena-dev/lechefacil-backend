@@ -15,6 +15,13 @@ class NotificationType:
     SEMEN_STOCK_LOW = "semen_stock_low"
     PREGNANCY_CHECK_DUE = "pregnancy_check_due"
     CALVING_EXPECTED_SOON = "calving_expected_soon"
+    WITHDRAWAL_ENDING = "withdrawal_ending"
+    HEALTH_PROTOCOL_DUE = "health_protocol_due"
+    DRY_OFF_DUE = "dry_off_due"
+    HEAT_EXPECTED = "heat_expected"
+    OPEN_TOO_LONG = "open_too_long"
+    SCALE_UNSYNCED = "scale_unsynced"
+    MILKING_NOT_RECORDED = "milking_not_recorded"
 
 
 ALL_TYPES = {
@@ -29,4 +36,11 @@ ALL_TYPES = {
     NotificationType.SEMEN_STOCK_LOW,
     NotificationType.PREGNANCY_CHECK_DUE,
     NotificationType.CALVING_EXPECTED_SOON,
+    NotificationType.WITHDRAWAL_ENDING,
+    NotificationType.HEALTH_PROTOCOL_DUE,
+    NotificationType.DRY_OFF_DUE,
+    NotificationType.HEAT_EXPECTED,
+    NotificationType.OPEN_TOO_LONG,
+    NotificationType.SCALE_UNSYNCED,
+    NotificationType.MILKING_NOT_RECORDED,
 }

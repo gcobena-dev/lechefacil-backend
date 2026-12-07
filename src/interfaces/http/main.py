@@ -52,29 +52,46 @@ def _next_run(now: datetime, run_at_hour: int) -> datetime:
     return target
 
 
-async def _scheduler_loop(app: FastAPI, run_at_hour: int = 6) -> None:
-    """Run the daily reproduction tasks at `run_at_hour`:00 Ecuador time.
+#: Ecuador hours of the scheduled runs: morning reminders and the evening
+#: "milking not recorded" check.
+SCHEDULE_HOURS = (6, 20)
 
-    Every process runs this loop; `run_daily_tasks` takes a Postgres advisory
-    lock so only one of them does the work, and the alert log keeps each
-    alert from being sent twice.
+
+def _next_slot(now: datetime, hours=SCHEDULE_HOURS) -> tuple[datetime, int]:
+    """The next scheduled run after `now` and its hour."""
+    return min((_next_run(now, h), h) for h in hours)
+
+
+async def _scheduler_loop(app: FastAPI) -> None:
+    """Run the scheduled tasks at 06:00 and 20:00 Ecuador time.
+
+    Every process runs this loop; the tasks take a Postgres advisory lock so
+    only one of them does the work, and the alert log keeps each alert from
+    being sent twice.
     """
-    from src.infrastructure.scheduler.reproduction_tasks import run_daily_tasks
+    from src.infrastructure.scheduler.reproduction_tasks import (
+        run_daily_tasks,
+        run_evening_tasks,
+    )
 
     logger = logging.getLogger("scheduler")
     while True:
         try:
             now = datetime.now(UTC)
-            target = _next_run(now, run_at_hour)
+            target, hour = _next_slot(now)
             wait_seconds = (target - now).total_seconds()
             logger.info("Scheduler sleeping %.0fs until %s", wait_seconds, target.isoformat())
             await asyncio.sleep(wait_seconds)
 
             session_factory = getattr(app.state, "session_factory", None)
             if session_factory:
-                logger.info("Running scheduled reproduction tasks")
-                await run_daily_tasks(getattr(app.state, "engine", None), session_factory)
-                logger.info("Scheduled reproduction tasks completed")
+                engine = getattr(app.state, "engine", None)
+                logger.info("Running scheduled tasks (%02d:00)", hour)
+                if hour == 20:
+                    await run_evening_tasks(engine, session_factory)
+                else:
+                    await run_daily_tasks(engine, session_factory)
+                logger.info("Scheduled tasks completed")
         except asyncio.CancelledError:
             logger.info("Scheduler loop cancelled")
             break

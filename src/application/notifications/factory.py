@@ -486,6 +486,50 @@ def build_notification(ntype: str, **kwargs: Any) -> BuiltNotification:
         data = {"count": count, "days": days}
         return BuiltNotification(ntype, title, message, data)
 
+    today_templates = {
+        NotificationType.WITHDRAWAL_ENDING: (
+            "\U0001f95b Fin de retiro de leche",
+            "{count} {animales} terminan hoy el retiro de leche",
+        ),
+        NotificationType.HEALTH_PROTOCOL_DUE: (
+            "\U0001f489 Vacunas y protocolos por aplicar",
+            "{count} aplicaciones vencen hoy o están atrasadas",
+        ),
+        NotificationType.DRY_OFF_DUE: (
+            "\U0001f404 Vacas por secar",
+            "{count} {animales} llegaron a su fecha de secado",
+        ),
+        NotificationType.HEAT_EXPECTED: (
+            "\U0001f50d Celos esperados",
+            "{count} {animales} servidas hace 18-24 días: observar celo",
+        ),
+        NotificationType.OPEN_TOO_LONG: (
+            "\u26a0\ufe0f Vacías con muchos días",
+            "{count} {animales} vacías con más de 60 días en leche",
+        ),
+        NotificationType.SCALE_UNSYNCED: (
+            "\u2696\ufe0f Balanza sin sincronizar",
+            "{count} balanza(s) sin sincronizar hace más de 24 horas",
+        ),
+        NotificationType.MILKING_NOT_RECORDED: (
+            "\U0001f95b Ordeño sin registrar",
+            "{count} {animales} sin registro de leche en el turno {shift}",
+        ),
+    }
+    if ntype in today_templates:
+        count = int(kwargs.get("count", 0) or 0)
+        title, template = today_templates[ntype]
+        shift = {"AM": "de la mañana", "PM": "de la tarde"}.get(kwargs.get("shift"), "")
+        message = template.format(
+            count=count, animales="animal" if count == 1 else "animales", shift=shift
+        ).replace("  ", " ")
+        data = {
+            k: kwargs[k]
+            for k in ("count", "animal_ids", "section", "route", "shift", "device_ids")
+            if k in kwargs
+        }
+        return BuiltNotification(ntype, title, message, data)
+
     # Fallback to pass-through
     return BuiltNotification(
         ntype,
