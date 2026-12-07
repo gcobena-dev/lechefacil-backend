@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -747,6 +747,13 @@ async def _compute_repro_kpis_for_range(uow, tenant_id, dt_from, dt_to) -> dict:
     }
 
 
+def repro_period_bounds(date_from: date, date_to: date) -> tuple[datetime, datetime]:
+    """[first instant of date_from, last instant of date_to] in Ecuador, as UTC."""
+    from src.infrastructure.repos.health_records_sqlalchemy import day_end_utc, day_start_utc
+
+    return day_start_utc(date_from), day_end_utc(date_to) - timedelta(microseconds=1)
+
+
 @router.get("/reproduction-kpis", response_model=ReproductionKPIsResponse)
 async def get_reproduction_kpis(
     date_from: date = Query(...),
@@ -754,7 +761,6 @@ async def get_reproduction_kpis(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReproductionKPIsResponse:
-    from datetime import datetime as dt
 
     from src.interfaces.http.schemas.dashboard import (
         MonthlyActivity,
@@ -765,8 +771,8 @@ async def get_reproduction_kpis(
         ServicesDistribution,
     )
 
-    dt_from = dt.combine(date_from, dt.min.time(), tzinfo=UTC)
-    dt_to = dt.combine(date_to, dt.max.time().replace(microsecond=0), tzinfo=UTC)
+    # Ecuador days (not UTC midnights): a service at 20:00 local is that day's.
+    dt_from, dt_to = repro_period_bounds(date_from, date_to)
     tenant_id = context.tenant_id
 
     # Current period KPIs
