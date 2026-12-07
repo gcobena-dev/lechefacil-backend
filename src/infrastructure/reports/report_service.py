@@ -693,22 +693,43 @@ class ReportService:
             # If deliveries not available, use empty list
             deliveries = []
 
-        # Calculate financial KPIs
-        production_revenue = sum(p.amount for p in productions if p.amount) or Decimal("0")
+        # Revenue is what was sold: the deliveries. The value of the milk
+        # produced (sellable only: milk in withdrawal is left out) is an
+        # estimate, reported apart and used as revenue only when the period
+        # has no deliveries. Adding both counted the same milk twice.
+        from src.application.services.milk_withdrawal import (
+            in_withdrawal,
+            load_withdrawal_spans,
+            milk_by_day,
+        )
+
+        spans = await load_withdrawal_spans(
+            uow,
+            tenant_id,
+            request.date_from,
+            request.date_to,
+            {p.animal_id for p in productions if p.animal_id},
+        )
+        milk = milk_by_day(productions, spans).values()
+        production_revenue = sum((m.sellable_amount for m in milk), Decimal("0"))
+        sellable_liters = sum((m.sellable for m in milk), Decimal("0"))
         delivery_revenue = sum(d.amount for d in deliveries) or Decimal("0")
-        total_revenue = production_revenue + delivery_revenue
+        revenue_source = "deliveries" if deliveries else "production_estimate"
+        total_revenue = delivery_revenue if deliveries else production_revenue
 
         total_liters_produced = sum(p.volume_l for p in productions)
         total_liters_delivered = sum(d.volume_l for d in deliveries)
+        revenue_liters = total_liters_delivered if deliveries else sellable_liters
 
-        avg_price_per_liter = (
-            total_revenue / (total_liters_produced + total_liters_delivered)
-            if (total_liters_produced + total_liters_delivered) > 0
-            else Decimal("0")
+        avg_price_per_liter = total_revenue / revenue_liters if revenue_liters > 0 else Decimal("0")
+
+        # Group revenue by period, from the same source as total_revenue
+        sellable_productions = [
+            p for p in productions if not in_withdrawal(spans, p.animal_id, p.date)
+        ]
+        period_revenue = self._group_financial_by_period(
+            deliveries if deliveries else sellable_productions, request.period
         )
-
-        # Group revenue by period
-        period_revenue = self._group_financial_by_period(productions + deliveries, request.period)
 
         # Group by buyers - handle if buyers table doesn't exist or is empty
         try:
@@ -744,7 +765,9 @@ class ReportService:
             data = {
                 "summary": {
                     "total_revenue": float(total_revenue),
+                    "revenue_source": revenue_source,
                     "production_revenue": float(production_revenue),
+                    "estimated_production_value": float(production_revenue),
                     "delivery_revenue": float(delivery_revenue),
                     "total_liters_produced": float(total_liters_produced),
                     "total_liters_delivered": float(total_liters_delivered),
@@ -786,9 +809,10 @@ class ReportService:
         # Financial KPIs
         kpis = {
             "total_revenue": total_revenue,
-            "production_revenue": production_revenue,
+            "estimated_production_value": production_revenue,
             "delivery_revenue": delivery_revenue,
-            "total_liters": total_liters_produced + total_liters_delivered,
+            "total_liters_produced": total_liters_produced,
+            "total_liters_delivered": total_liters_delivered,
             "avg_price_per_liter": avg_price_per_liter,
         }
         elements.extend(self.pdf_generator.create_kpi_section("Resumen Financiero", kpis))

@@ -117,6 +117,7 @@ class PDFGenerator:
             "total_revenue": "Ingresos totales",
             "production_revenue": "Ingresos por producción",
             "delivery_revenue": "Ingresos por entregas",
+            "estimated_production_value": "Valor estimado de la producción",
             "avg_price_per_liter": "Precio promedio por litro",
             # Admin overview
             "total_liters": "Total de litros",
