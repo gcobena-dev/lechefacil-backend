@@ -44,7 +44,12 @@ from src.application.services.milk_productions import (
 )
 from src.application.use_cases.animals import auto_link_production_to_lactation
 from src.domain.models.milk_production import MilkProduction
-from src.domain.models.scale_device_record import ScaleDeviceRecord
+from src.domain.models.scale_device_record import (
+    INVALID_CLOCK_REASON,
+    ScaleDeviceRecord,
+    plausible_scale_day,
+)
+from src.utils.datetime_tz import local_date
 
 #: The scale weighs in kilograms.
 SCALE_UNIT = "kg"
@@ -103,6 +108,10 @@ def match_records(
         day = record.day
         if day is None:
             rejected.append((record, f"Fecha inválida: {record.fecha}"))
+            continue
+        received = local_date(record.created_at) if record.created_at else None
+        if not plausible_scale_day(day, received):
+            rejected.append((record, f"{INVALID_CLOCK_REASON}: {record.fecha}"))
             continue
         if record.peso is None or Decimal(record.peso) <= 0:
             rejected.append((record, "Peso no válido"))

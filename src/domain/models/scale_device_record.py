@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -14,6 +14,32 @@ def parse_scale_date(fecha: str | None) -> date | None:
         return datetime.strptime(fecha.strip(), "%d/%m/%Y").date()
     except ValueError:
         return None
+
+
+#: Scale clocks reset to garbage (01/01/2000, 00/01/2008...). A weighing day is
+#: believable from this year on, at most this many days before the server got
+#: it and at most this many days after (time zones, a clock a bit ahead).
+MIN_SCALE_YEAR = 2024
+MAX_SCALE_DAYS_BEFORE = 60
+MAX_SCALE_DAYS_AFTER = 1
+INVALID_CLOCK_REASON = "Fecha del reloj de la balanza inválida"
+
+
+def plausible_scale_day(day: date, received: date | None) -> bool:
+    """False for a scale date that can't be the real weighing day.
+
+    `received` is the (local) day the server got the record; without it only
+    the year is checked.
+    """
+    if day.year < MIN_SCALE_YEAR:
+        return False
+    if received is None:
+        return True
+    return (
+        received - timedelta(days=MAX_SCALE_DAYS_BEFORE)
+        <= day
+        <= received + timedelta(days=MAX_SCALE_DAYS_AFTER)
+    )
 
 
 def scale_shift(turno: str | None, hora: str | None) -> str:

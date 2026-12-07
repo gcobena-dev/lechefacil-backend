@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import uuid4
 
@@ -11,6 +11,7 @@ from src.domain.models.scale_device import ScaleDevice
 from src.domain.models.scale_device_record import (
     ScaleDeviceRecord,
     parse_scale_date,
+    plausible_scale_day,
     scale_shift,
 )
 from src.infrastructure.db.session import SQLAlchemyUnitOfWork
@@ -21,8 +22,11 @@ USER = uuid4()
 DAY = date(2026, 12, 5)
 
 
+RECEIVED = datetime(2026, 12, 5, 18, tzinfo=UTC)
+
+
 def record(codigo, peso, *, fecha="05/12/2026", hora="06:10:00", turno="AM", rid=1, device=None):
-    return ScaleDeviceRecord.create(
+    rec = ScaleDeviceRecord.create(
         tenant_id=TENANT,
         device_id=device or uuid4(),
         device_record_id=rid,
@@ -33,6 +37,8 @@ def record(codigo, peso, *, fecha="05/12/2026", hora="06:10:00", turno="AM", rid
         turno=turno,
         batch_id=uuid4(),
     )
+    rec.created_at = RECEIVED  # when the server got it
+    return rec
 
 
 def test_scale_date_and_shift_parsing():
@@ -62,6 +68,29 @@ def test_match_groups_by_animal_day_and_shift_like_the_wizard():
     reasons = {r.device_record_id: reason for r, reason in rejected}
     assert set(reasons) == {4, 6}
     assert "XX" in reasons[4] and "Fecha" in reasons[6]
+
+
+def test_improbable_scale_clock_dates_are_rejected():
+    assert parse_scale_date("00/01/2008") is None
+    assert not plausible_scale_day(date(2000, 1, 1), None)
+    assert plausible_scale_day(date(2026, 10, 6), DAY)  # 60 days before
+    assert not plausible_scale_day(date(2026, 10, 5), DAY)  # 61 days before
+    assert plausible_scale_day(date(2026, 12, 6), DAY)  # clock 1 day ahead
+    assert not plausible_scale_day(date(2026, 12, 7), DAY)
+
+    cow = uuid4()
+    recs = [
+        record("V-12", "5", fecha="01/01/2000", rid=1),
+        record("V-12", "5", fecha="00/01/2008", rid=2),
+        record("V-12", "5", fecha="15/01/2027", rid=3),
+        record("V-12", "5", fecha="01/09/2026", rid=4),
+        record("V-12", "5", rid=5),
+    ]
+    groups, rejected = import_records.match_records(recs, {"v-12": cow}, {})
+    assert [r.device_record_id for r in groups[(cow, DAY, "AM")]] == [5]
+    reasons = {r.device_record_id: reason for r, reason in rejected}
+    assert reasons[2] == "Fecha inválida: 00/01/2008"
+    assert all(reasons[i].startswith("Fecha del reloj de la balanza inválida") for i in (1, 3, 4))
 
 
 @pytest.fixture()
