@@ -13,6 +13,8 @@ class Buyer:
     code: str | None = None
     contact: str | None = None
     is_active: bool = True
+    #: Quality payment rules (see application.services.milk_quality.QualityRules)
+    quality_rules: dict | None = None
     deleted_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -27,6 +29,7 @@ class Buyer:
         code: str | None = None,
         contact: str | None = None,
         is_active: bool = True,
+        quality_rules: dict | None = None,
     ) -> Buyer:
         now = datetime.now(UTC)
         return cls(
@@ -36,6 +39,7 @@ class Buyer:
             code=code,
             contact=contact,
             is_active=is_active,
+            quality_rules=quality_rules,
             created_at=now,
             updated_at=now,
             version=1,

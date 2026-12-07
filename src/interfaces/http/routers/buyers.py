@@ -37,6 +37,9 @@ async def create_buyer(
         code=payload.code,
         contact=payload.contact,
         is_active=payload.is_active,
+        quality_rules=payload.quality_rules.model_dump(mode="json")
+        if payload.quality_rules
+        else None,
     )
     created = await uow.buyers.add(buyer)
     await uow.commit()
@@ -58,8 +61,10 @@ async def update_buyer(
     data = {
         k: v
         for k, v in payload.model_dump(exclude_unset=True).items()
-        if v is not None or k in {"code", "contact"}
+        if v is not None or k in {"code", "contact", "quality_rules"}
     }
+    if "quality_rules" in data and payload.quality_rules is not None:
+        data["quality_rules"] = payload.quality_rules.model_dump(mode="json")
     if not data:
         buyer = await uow.buyers.get(context.tenant_id, buyer_id)
         if not buyer:

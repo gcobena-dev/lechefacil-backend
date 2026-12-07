@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import DECIMAL, Date, DateTime, Index, String, Uuid, func, text
+from sqlalchemy import DECIMAL, Date, DateTime, Index, Integer, String, Uuid, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.infrastructure.db.base import Base
@@ -36,6 +36,11 @@ class MilkDeliveryORM(Base):
     client_request_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     # User that registered the row (None for old rows and for the scale itself)
     recorded_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # Quality results (optional); the price adjustment is computed live.
+    fat_pct: Mapped[str | None] = mapped_column(DECIMAL(5, 2), nullable=True)
+    protein_pct: Mapped[str | None] = mapped_column(DECIMAL(5, 2), nullable=True)
+    scc: Mapped[int | None] = mapped_column(Integer, nullable=True)  # thousands/mL
+    bacteria_ufc: Mapped[int | None] = mapped_column(Integer, nullable=True)  # thousands/mL
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

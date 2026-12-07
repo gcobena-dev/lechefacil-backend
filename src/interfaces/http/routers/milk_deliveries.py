@@ -14,6 +14,7 @@ from src.application.services.milk_pricing import (
     get_or_create_tenant_config,
     resolve_milk_price,
 )
+from src.application.services.milk_quality import delivery_quality, rules_by_buyer
 from src.domain.models.milk_delivery import MilkDelivery
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import (
@@ -25,6 +26,7 @@ from src.interfaces.http.schemas.milk_deliveries import (
     MilkDeliveryCreate,
     MilkDeliveryResponse,
     MilkDeliveryUpdate,
+    QualityAdjustmentDetail,
     ReconciliationResponse,
     ReconciliationRow,
     ReconciliationTotals,
@@ -36,6 +38,27 @@ router = APIRouter(prefix="/milk-deliveries", tags=["milk-deliveries"])
 
 def _round2(x: Decimal) -> Decimal:
     return x.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+QUALITY_FIELDS = ("fat_pct", "protein_pct", "scc", "bacteria_ufc")
+
+
+def to_response(delivery, rules) -> MilkDeliveryResponse:
+    """Delivery + its quality adjustment, computed live from the buyer's rules."""
+    q = delivery_quality(delivery, rules)
+    resp = MilkDeliveryResponse.model_validate(delivery)
+    resp.quality_adjustment_per_liter = q.per_liter
+    resp.quality_adjustment_total = q.total
+    resp.amount_with_quality = q.amount_with_quality
+    resp.quality_adjustment_detail = QualityAdjustmentDetail(
+        fat=q.detail.fat, protein=q.detail.protein, scc=q.detail.scc, ufc=q.detail.ufc
+    )
+    return resp
+
+
+async def _buyer_rules(uow, tenant_id, buyer_id):
+    buyer = await uow.buyers.get(tenant_id, buyer_id)
+    return rules_by_buyer([buyer]).get(buyer_id) if buyer else None
 
 
 @router.get("/", response_model=list[MilkDeliveryResponse])
@@ -57,7 +80,8 @@ async def list_deliveries(
         date_to=dt,
         buyer_id=bid,
     )
-    return [MilkDeliveryResponse.model_validate(item) for item in items]
+    rules = rules_by_buyer(await uow.buyers.list(context.tenant_id))
+    return [to_response(item, rules.get(item.buyer_id)) for item in items]
 
 
 @router.post("/", response_model=MilkDeliveryResponse, status_code=status.HTTP_201_CREATED)
@@ -80,7 +104,7 @@ async def create_delivery(
         )
         if prior is not None:
             response.status_code = status.HTTP_200_OK
-            return MilkDeliveryResponse.model_validate(prior)
+            return to_response(prior, await _buyer_rules(uow, context.tenant_id, prior.buyer_id))
     cfg = await get_or_create_tenant_config(uow, context.tenant_id)
     buyer_id = payload.buyer_id or cfg.default_buyer_id
     if buyer_id is None:
@@ -112,6 +136,7 @@ async def create_delivery(
         notes=payload.notes,
         client_request_id=payload.client_request_id,
         recorded_by=context.user_id,
+        **{f: getattr(payload, f) for f in QUALITY_FIELDS},
     )
     created = await uow.milk_deliveries.add(delivery)
 
@@ -138,7 +163,7 @@ async def create_delivery(
         if session_factory is not None:
             background_tasks.add_task(dispatch_events, session_factory, events)
 
-    return MilkDeliveryResponse.model_validate(created)
+    return to_response(created, rules_by_buyer([buyer]).get(buyer.id))
 
 
 @router.put("/{delivery_id}", response_model=MilkDeliveryResponse)
@@ -164,9 +189,9 @@ async def update_delivery(
     updates.update(
         resolve_patch(
             payload,
-            ("volume_l", "buyer_id", "notes"),
+            ("volume_l", "buyer_id", "notes", *QUALITY_FIELDS),
             sent=payload.model_fields_set,
-            nullable={"notes"},
+            nullable={"notes", *QUALITY_FIELDS},
         )
     )
     # If buyer/date/volume changed, recompute snapshot/amount
@@ -193,7 +218,7 @@ async def update_delivery(
     if not updated:
         raise NotFound("Delivery not found")
     await uow.commit()
-    return MilkDeliveryResponse.model_validate(updated)
+    return to_response(updated, await _buyer_rules(uow, context.tenant_id, updated.buyer_id))
 
 
 @router.delete("/{delivery_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -263,8 +288,13 @@ async def reconciliation(
         context.tenant_id, date_from=date_from, date_to=date_to, buyer_id=None
     )
     delivered: dict[DtDate, Decimal] = {}
+    money: dict[DtDate, list[Decimal]] = {}
+    rules = rules_by_buyer(await uow.buyers.list(context.tenant_id))
     for d in deliveries:
         delivered[d.date] = delivered.get(d.date, Decimal("0")) + Decimal(str(d.volume_l))
+        q = delivery_quality(d, rules.get(d.buyer_id))
+        amount, adj = money.setdefault(d.date, [Decimal("0"), Decimal("0")])
+        money[d.date] = [amount + Decimal(str(d.amount)), adj + q.total]
     days = reconcile(date_from, date_to, milk_by_day(productions, spans), delivered)
     rows = [
         ReconciliationRow(
@@ -274,6 +304,9 @@ async def reconciliation(
             sellable=_round2(d.sellable),
             delivered=_round2(d.delivered),
             difference=_round2(d.difference),
+            delivered_amount=_round2(money.get(d.date, [Decimal("0")] * 2)[0]),
+            quality_adjustment=_round2(money.get(d.date, [Decimal("0")] * 2)[1]),
+            delivered_amount_with_quality=_round2(sum(money.get(d.date, []), Decimal("0"))),
         )
         for d in days
     ]
@@ -291,5 +324,10 @@ async def reconciliation(
             sellable=total("sellable"),
             delivered=total("delivered"),
             difference=total("difference"),
+            delivered_amount=_round2(sum((r.delivered_amount for r in rows), Decimal("0"))),
+            quality_adjustment=_round2(sum((r.quality_adjustment for r in rows), Decimal("0"))),
+            delivered_amount_with_quality=_round2(
+                sum((r.delivered_amount_with_quality for r in rows), Decimal("0"))
+            ),
         ),
     )

@@ -17,6 +17,10 @@ class MilkDeliveryCreate(BaseModel):
     # this device-generated id is the only thing that keeps an offline retry
     # from silently creating a second delivery.
     client_request_id: UUID | None = None
+    fat_pct: Decimal | None = Field(default=None, ge=0, le=20)
+    protein_pct: Decimal | None = Field(default=None, ge=0, le=20)
+    scc: int | None = Field(default=None, ge=0, le=100000)  # thousands/mL
+    bacteria_ufc: int | None = Field(default=None, ge=0, le=100000)  # thousands/mL
 
 
 class MilkDeliveryUpdate(BaseModel):
@@ -25,6 +29,17 @@ class MilkDeliveryUpdate(BaseModel):
     volume_l: Decimal | None = Field(default=None, gt=0)
     buyer_id: UUID | None = None
     notes: str | None = None
+    fat_pct: Decimal | None = Field(default=None, ge=0, le=20)
+    protein_pct: Decimal | None = Field(default=None, ge=0, le=20)
+    scc: int | None = Field(default=None, ge=0, le=100000)  # thousands/mL
+    bacteria_ufc: int | None = Field(default=None, ge=0, le=100000)  # thousands/mL
+
+
+class QualityAdjustmentDetail(BaseModel):
+    fat: Decimal
+    protein: Decimal
+    scc: Decimal
+    ufc: Decimal
 
 
 class MilkDeliveryResponse(BaseModel):
@@ -40,6 +55,15 @@ class MilkDeliveryResponse(BaseModel):
     notes: str | None
     client_request_id: UUID | None = None
     recorded_by: UUID | None = None
+    fat_pct: Decimal | None = None
+    protein_pct: Decimal | None = None
+    scc: int | None = None
+    bacteria_ufc: int | None = None
+    #: Computed live from the buyer's quality_rules (0 without rules or results).
+    quality_adjustment_per_liter: Decimal = Decimal("0")
+    quality_adjustment_total: Decimal = Decimal("0")
+    amount_with_quality: Decimal | None = None
+    quality_adjustment_detail: QualityAdjustmentDetail | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -59,6 +83,9 @@ class ReconciliationRow(BaseModel):
     delivered: Decimal
     #: sellable - delivered (> 0: sellable milk not delivered)
     difference: Decimal
+    delivered_amount: Decimal = Decimal("0")
+    quality_adjustment: Decimal = Decimal("0")
+    delivered_amount_with_quality: Decimal = Decimal("0")
 
 
 class ReconciliationTotals(BaseModel):
@@ -67,6 +94,9 @@ class ReconciliationTotals(BaseModel):
     sellable: Decimal
     delivered: Decimal
     difference: Decimal
+    delivered_amount: Decimal = Decimal("0")
+    quality_adjustment: Decimal = Decimal("0")
+    delivered_amount_with_quality: Decimal = Decimal("0")
 
 
 class ReconciliationResponse(BaseModel):

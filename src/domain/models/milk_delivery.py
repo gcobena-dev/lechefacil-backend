@@ -22,6 +22,11 @@ class MilkDelivery:
     notes: str | None = None
     client_request_id: UUID | None = None
     recorded_by: UUID | None = None
+    # Quality results (optional): fat / protein %, SCC and bacteria in thousands/mL
+    fat_pct: Decimal | None = None
+    protein_pct: Decimal | None = None
+    scc: int | None = None
+    bacteria_ufc: int | None = None
     deleted_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -41,6 +46,10 @@ class MilkDelivery:
         notes: str | None = None,
         client_request_id: UUID | None = None,
         recorded_by: UUID | None = None,
+        fat_pct: Decimal | None = None,
+        protein_pct: Decimal | None = None,
+        scc: int | None = None,
+        bacteria_ufc: int | None = None,
     ) -> MilkDelivery:
         if date_time.tzinfo is None:
             date_time = date_time.replace(tzinfo=UTC)
@@ -58,6 +67,10 @@ class MilkDelivery:
             notes=notes,
             client_request_id=client_request_id,
             recorded_by=recorded_by,
+            fat_pct=fat_pct,
+            protein_pct=protein_pct,
+            scc=scc,
+            bacteria_ufc=bacteria_ufc,
             created_at=now,
             updated_at=now,
             version=1,

@@ -714,8 +714,24 @@ class ReportService:
         production_revenue = sum((m.sellable_amount for m in milk), Decimal("0"))
         sellable_liters = sum((m.sellable for m in milk), Decimal("0"))
         delivery_revenue = sum(d.amount for d in deliveries) or Decimal("0")
+        # Quality bonus / penalty of each delivery, live from the buyer's rules.
+        from types import SimpleNamespace
+
+        from src.application.services.milk_quality import delivery_quality, rules_by_buyer
+
+        rules = rules_by_buyer(await uow.buyers.list(tenant_id))
+        priced = [
+            SimpleNamespace(
+                date=d.date,
+                buyer_id=d.buyer_id,
+                amount=delivery_quality(d, rules.get(d.buyer_id)).amount_with_quality,
+            )
+            for d in deliveries
+        ]
+        delivery_revenue_with_quality = sum((d.amount for d in priced), Decimal("0"))
+        quality_adjustment = delivery_revenue_with_quality - delivery_revenue
         revenue_source = "deliveries" if deliveries else "production_estimate"
-        total_revenue = delivery_revenue if deliveries else production_revenue
+        total_revenue = delivery_revenue_with_quality if deliveries else production_revenue
 
         total_liters_produced = sum(p.volume_l for p in productions)
         total_liters_delivered = sum(d.volume_l for d in deliveries)
@@ -728,7 +744,7 @@ class ReportService:
             p for p in productions if not in_withdrawal(spans, p.animal_id, p.date)
         ]
         period_revenue = self._group_financial_by_period(
-            deliveries if deliveries else sellable_productions, request.period
+            priced if deliveries else sellable_productions, request.period
         )
 
         # Group by buyers - handle if buyers table doesn't exist or is empty
@@ -737,7 +753,7 @@ class ReportService:
             buyers_dict = {b.id: b for b in buyers}
 
             buyer_revenue = {}
-            for delivery in deliveries:
+            for delivery in priced:
                 if delivery.buyer_id not in buyer_revenue:
                     buyer_revenue[delivery.buyer_id] = Decimal("0")
                 buyer_revenue[delivery.buyer_id] += delivery.amount
@@ -769,6 +785,8 @@ class ReportService:
                     "production_revenue": float(production_revenue),
                     "estimated_production_value": float(production_revenue),
                     "delivery_revenue": float(delivery_revenue),
+                    "quality_adjustment": float(quality_adjustment),
+                    "delivery_revenue_with_quality": float(delivery_revenue_with_quality),
                     "total_liters_produced": float(total_liters_produced),
                     "total_liters_delivered": float(total_liters_delivered),
                     "avg_price_per_liter": float(avg_price_per_liter),
@@ -811,6 +829,7 @@ class ReportService:
             "total_revenue": total_revenue,
             "estimated_production_value": production_revenue,
             "delivery_revenue": delivery_revenue,
+            "quality_adjustment": quality_adjustment,
             "total_liters_produced": total_liters_produced,
             "total_liters_delivered": total_liters_delivered,
             "avg_price_per_liter": avg_price_per_liter,
