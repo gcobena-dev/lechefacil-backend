@@ -24,9 +24,11 @@ Formulas (range = [date_from, date_to], Ecuador days):
   cycles starting at date_from (only complete cycles). On each cycle's first
   day a cow is *eligible* when she is in the herd, in milk, past the voluntary
   waiting period (`vwp_days`, default 50 days in milk) and not pregnant (her
-  current service is not CONFIRMED). HDR = eligible cows served in the cycle /
-  eligible cows; PR = eligible cows whose service in the cycle ended CONFIRMED
-  / eligible cows. Both are summed over cycles (sum served / sum eligible).
+  current service is not CONFIRMED). That state is rebuilt from dated records
+  only (lactations, services and their results), never from today's status.
+  HDR = eligible cows served in the cycle / eligible cows; PR = eligible cows
+  whose service in the cycle ended CONFIRMED / eligible cows. Both are summed
+  over cycles (sum served / sum eligible).
   PR only counts cycles that ended at least 35 days before today, so that
   their services had time to be checked.
 """
@@ -289,8 +291,11 @@ def heat_cycles(
                 animal_id=cow.id,
                 on_date=start,
                 sex=cow.sex,
-                # Leaving the herd later must not hide her past cycles.
-                status_code=cow.status_code,
+                # Her state on that past day comes only from the dated records
+                # (lactations, services and their results). Today's status code
+                # (PREGNANT_*, DRY, SOLD...) says nothing about an old cycle and
+                # would drop cows that got pregnant later from the denominator.
+                status_code=None,
                 lactations=lacs.get(cow.id, []),
                 service=_current_service(svc.get(cow.id, []), start),
             )

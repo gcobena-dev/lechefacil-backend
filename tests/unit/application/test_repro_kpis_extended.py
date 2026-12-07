@@ -123,3 +123,14 @@ def test_recent_cycles_do_not_count_for_pregnancy_rate():
         today=date(2026, 2, 1),
     )
     assert len(cycles) == 1 and cycles[0].counts_for_pr is False
+
+
+def test_past_cycles_ignore_the_current_status():
+    """A cow that is pregnant and dry today was open and in milk back then."""
+    a = uuid4()
+    cows = [HerdCow(a, "FEMALE", "PREGNANT_DRY")]
+    calvings = [Calving(a, date(2025, 10, 1), end_date=date(2026, 8, 1))]
+    services = [svc(a, date(2026, 1, 30), "CONFIRMED")]
+    cycles = heat_cycles(cows, calvings, services, D0, date(2026, 2, 11), date(2026, 12, 1))
+    # Cycle 1: open, in milk, not served. Cycle 2: served and conceived.
+    assert [(c.eligible, c.bred, c.pregnant) for c in cycles] == [(1, 0, 0), (1, 1, 1)]
