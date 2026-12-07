@@ -15,13 +15,20 @@ router = APIRouter(prefix="/buyers", tags=["buyers"])
 
 @router.get("/", response_model=list[BuyerResponse])
 async def list_buyers(
-    include_inactive: bool = Query(
-        False, description="Also list deactivated buyers (for the settings screen)"
+    active_only: bool | None = Query(
+        None, description="Only active buyers (for pickers). By default all are listed."
+    ),
+    include_inactive: bool | None = Query(
+        None, description="Deprecated alias: include_inactive=false is active_only=true"
     ),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
-    items = await uow.buyers.list(context.tenant_id, include_inactive=include_inactive)
+    """All buyers by default, inactive ones included: the deployed apps call this
+    without parameters and need their names for the history."""
+    if active_only is None:
+        active_only = include_inactive is False
+    items = await uow.buyers.list(context.tenant_id, include_inactive=not active_only)
     return [BuyerResponse.model_validate(item) for item in items]
 
 

@@ -15,7 +15,7 @@ from src.domain.models.tenant_config import TenantConfig
 from src.domain.value_objects.role import Role
 from src.infrastructure.auth.context import AuthContext
 from src.infrastructure.db.session import SQLAlchemyUnitOfWork
-from src.interfaces.http.routers.buyers import update_buyer
+from src.interfaces.http.routers.buyers import list_buyers, update_buyer
 from src.interfaces.http.routers.milk_deliveries import update_delivery
 from src.interfaces.http.schemas.buyers import BuyerUpdate
 from src.interfaces.http.schemas.milk_deliveries import MilkDeliveryUpdate
@@ -107,3 +107,21 @@ async def test_delivery_update_keeps_its_buyer_even_if_deactivated_later(farm):
             uow,
         )
         assert out.volume_l == Decimal("80")
+
+
+@pytest.mark.parametrize(
+    ("params", "names"),
+    [
+        ({}, ["Nestlé", "Quesera", "Viejo"]),
+        ({"active_only": True}, ["Nestlé", "Quesera"]),
+        ({"active_only": False}, ["Nestlé", "Quesera", "Viejo"]),
+        ({"include_inactive": False}, ["Nestlé", "Quesera"]),
+        ({"include_inactive": True}, ["Nestlé", "Quesera", "Viejo"]),
+    ],
+)
+async def test_list_buyers_lists_all_by_default(farm, params, names):
+    factory, *_ = farm
+    kwargs = {"active_only": None, "include_inactive": None, **params}
+    async with SQLAlchemyUnitOfWork(factory) as uow:
+        out = await list_buyers(**kwargs, context=_ctx(), uow=uow)
+    assert [b.name for b in out] == names
