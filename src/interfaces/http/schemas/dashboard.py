@@ -9,7 +9,8 @@ from pydantic import BaseModel
 
 
 class DailyKPIsTrends(BaseModel):
-    liters_vs_yesterday: str
+    #: null when there was no milk the day before (no meaningful percentage).
+    liters_vs_yesterday: str | None
     revenue_vs_yesterday: str
     average_vs_yesterday: str
 

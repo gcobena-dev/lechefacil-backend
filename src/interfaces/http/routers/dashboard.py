@@ -119,6 +119,22 @@ async def get_daily_summary(
     )
 
 
+def trend_vs_yesterday(current, previous, *, none_if_no_base: bool = False) -> str | None:
+    """ "+12.5%" / "-3.0%" change vs the day before.
+
+    With nothing the day before there is no percentage: None when
+    `none_if_no_base`, else the historical "+100%" / "0%".
+    """
+    current = Decimal(str(current)) if current is not None else Decimal("0")
+    previous = Decimal(str(previous)) if previous is not None else Decimal("0")
+    if previous == 0:
+        if none_if_no_base:
+            return None
+        return "+100%" if current > 0 else "0%"
+    change = ((current - previous) / previous) * 100
+    return f"{'+' if change >= 0 else ''}{change:.1f}%"
+
+
 @router.get("/daily-kpis", response_model=DailyKPIsResponse)
 async def get_daily_kpis(
     date_param: date = Query(alias="date", default_factory=lambda: local_today()),
@@ -168,20 +184,15 @@ async def get_daily_kpis(
     yesterday_avg = yesterday_liters / milked_yesterday if milked_yesterday else Decimal("0")
     active_animals_count = await uow.animals.count(context.tenant_id, is_active=True)
 
-    def calc_trend(current: Decimal, previous: Decimal) -> str:
-        current = Decimal(str(current)) if current is not None else Decimal("0")
-        previous = Decimal(str(previous)) if previous is not None else Decimal("0")
-        if previous == 0:
-            return "+100%" if current > 0 else "0%"
-        change = ((current - previous) / previous) * 100
-        return f"{'+' if change >= 0 else ''}{change:.1f}%"
-
     from src.interfaces.http.schemas.dashboard import DailyKPIsTrends
 
     trends = DailyKPIsTrends(
-        liters_vs_yesterday=calc_trend(total_liters, yesterday_liters),
-        revenue_vs_yesterday=calc_trend(total_revenue, yesterday_revenue),
-        average_vs_yesterday=calc_trend(average_per_animal, yesterday_avg),
+        # No milk yesterday: no meaningful % (was "+100%"); the app shows "—".
+        liters_vs_yesterday=trend_vs_yesterday(
+            total_liters, yesterday_liters, none_if_no_base=True
+        ),
+        revenue_vs_yesterday=trend_vs_yesterday(total_revenue, yesterday_revenue),
+        average_vs_yesterday=trend_vs_yesterday(average_per_animal, yesterday_avg),
     )
 
     def quant(x):
