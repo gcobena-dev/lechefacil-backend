@@ -38,6 +38,7 @@ from src.infrastructure.db.orm import (  # noqa: F401
     one_time_token,
     scale_device,
     scale_device_record,
+    scheduled_alert_log,
     semen_inventory,
     sire_catalog,
     tenant_config,

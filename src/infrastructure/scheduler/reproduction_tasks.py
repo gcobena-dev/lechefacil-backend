@@ -1,24 +1,27 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from collections import defaultdict
+from datetime import timedelta
+from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.notifications.factory import build_notification
 from src.application.notifications.types import NotificationType
 from src.config.settings import get_settings
 from src.infrastructure.db.orm.insemination import InseminationORM
-from src.infrastructure.db.session import SQLAlchemyUnitOfWork
+from src.infrastructure.db.orm.scheduled_alert_log import ScheduledAlertLogORM
 from src.infrastructure.push.fcm import FCMClient
 from src.infrastructure.push.fcm_v1 import FCMv1Client
 from src.infrastructure.repos.device_tokens_sqlalchemy import DeviceTokensSQLAlchemyRepository
+from src.infrastructure.repos.health_records_sqlalchemy import day_end_utc, day_start_utc
 from src.infrastructure.repos.notifications_sqlalchemy import NotificationsSQLAlchemyRepository
 from src.infrastructure.repos.users_sqlalchemy import UsersSQLAlchemyRepository
 from src.infrastructure.services.notification_service import NotificationService
 from src.interfaces.http.routers.notifications import connection_manager
-from src.utils.datetime_tz import local_today
+from src.utils.datetime_tz import local_date, local_today
 
 logger = logging.getLogger(__name__)
 
@@ -41,73 +44,100 @@ def _build_notification_service(session: AsyncSession) -> NotificationService:
     )
 
 
+async def _claim_new(session: AsyncSession, ntype: str, rows) -> dict:
+    """Record (tenant, animal, ref_date) rows as notified; return the new ones.
+
+    Returns {tenant_id: [animal_id, ...]} with only the rows not notified
+    before. The unique key makes this safe even if two processes race.
+    """
+    dialect = session.bind.dialect.name if session.bind else ""
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+
+    fresh: dict = defaultdict(list)
+    for tenant_id, animal_id, ref_date in rows:
+        stmt = (
+            insert(ScheduledAlertLogORM)
+            .values(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                type=ntype,
+                animal_id=animal_id,
+                ref_date=ref_date,
+            )
+            .on_conflict_do_nothing(index_elements=["tenant_id", "type", "animal_id", "ref_date"])
+            .returning(ScheduledAlertLogORM.id)
+        )
+        if (await session.execute(stmt)).scalar_one_or_none() is not None:
+            fresh[tenant_id].append(animal_id)
+    await session.commit()
+    return fresh
+
+
+async def _notify_tenants(session: AsyncSession, ntype, fresh: dict, **kwargs) -> None:
+    users = UsersSQLAlchemyRepository(session)
+    notification_service = _build_notification_service(session)
+    for tenant_id, animal_ids in fresh.items():
+        built = build_notification(ntype, count=len(animal_ids), **kwargs)
+        data = {**built.data, "animal_ids": [str(a) for a in animal_ids]}
+        users_with_roles, _ = await users.list_by_tenant(tenant_id, page=1, limit=1000)
+        for uwr in users_with_roles:
+            try:
+                await notification_service.send_notification(
+                    tenant_id=tenant_id,
+                    user_id=uwr.user.id,
+                    type=built.type,
+                    title=built.title,
+                    message=built.message,
+                    data=data,
+                )
+            except Exception as exc:
+                logger.error("Failed sending %s to user %s: %s", ntype, uwr.user.id, exc)
+
+
 async def check_pending_pregnancy_checks(session_factory) -> None:
-    """Find inseminations PENDING between 35-50 days and notify each tenant once."""
-    now = datetime.now(UTC)
-    min_date = now - timedelta(days=50)
-    max_date = now - timedelta(days=35)
+    """Notify services that reached 35-50 days still PENDING, each one only once."""
+    today = local_today()
+    min_date = day_start_utc(today - timedelta(days=50))
+    max_date = day_end_utc(today - timedelta(days=35))
 
     try:
         async with session_factory() as session:
             stmt = (
-                select(InseminationORM.tenant_id, InseminationORM.id)
+                select(
+                    InseminationORM.tenant_id,
+                    InseminationORM.animal_id,
+                    InseminationORM.service_date,
+                )
                 .where(InseminationORM.pregnancy_status == "PENDING")
                 .where(InseminationORM.service_date >= min_date)
-                .where(InseminationORM.service_date <= max_date)
+                .where(InseminationORM.service_date < max_date)
                 .where(InseminationORM.deleted_at.is_(None))
             )
-            result = await session.execute(stmt)
-            rows = result.all()
-
-            if not rows:
-                return
-
-            # Group by tenant
-            tenant_counts: dict = {}
-            for tenant_id, _ in rows:
-                tenant_counts[tenant_id] = tenant_counts.get(tenant_id, 0) + 1
-
-            uow = SQLAlchemyUnitOfWork(lambda: session)
-            uow.users = UsersSQLAlchemyRepository(session)
-            notification_service = _build_notification_service(session)
-
-            for tenant_id, count in tenant_counts.items():
-                built = build_notification(
-                    NotificationType.PREGNANCY_CHECK_DUE,
-                    count=count,
-                )
-                users_with_roles, _ = await uow.users.list_by_tenant(tenant_id, page=1, limit=1000)
-                for uwr in users_with_roles:
-                    try:
-                        await notification_service.send_notification(
-                            tenant_id=tenant_id,
-                            user_id=uwr.user.id,
-                            type=built.type,
-                            title=built.title,
-                            message=built.message,
-                            data=built.data,
-                        )
-                    except Exception as exc:
-                        logger.error(
-                            "Failed sending pregnancy check due to user %s: %s",
-                            uwr.user.id,
-                            exc,
-                        )
-
-            logger.info("Pregnancy check due: notified %d tenants", len(tenant_counts))
+            rows = [(t, a, local_date(d)) for t, a, d in (await session.execute(stmt)).all()]
+            fresh = await _claim_new(session, NotificationType.PREGNANCY_CHECK_DUE, rows)
+            if fresh:
+                await _notify_tenants(session, NotificationType.PREGNANCY_CHECK_DUE, fresh)
+            logger.info("Pregnancy check due: notified %d tenants", len(fresh))
     except Exception as exc:
         logger.error("check_pending_pregnancy_checks failed: %s", exc, exc_info=True)
 
 
 async def check_expected_calvings(session_factory, days_ahead: int = 7) -> None:
-    """Find CONFIRMED inseminations with expected_calving_date within N days and notify."""
+    """Notify calvings expected within N days, each one only once."""
     today = local_today()
     cutoff = today + timedelta(days=days_ahead)
 
     try:
         async with session_factory() as session:
             stmt = (
-                select(InseminationORM.tenant_id, InseminationORM.id)
+                select(
+                    InseminationORM.tenant_id,
+                    InseminationORM.animal_id,
+                    InseminationORM.expected_calving_date,
+                )
                 .where(InseminationORM.pregnancy_status == "CONFIRMED")
                 .where(InseminationORM.expected_calving_date.isnot(None))
                 .where(InseminationORM.expected_calving_date >= today)
@@ -115,45 +145,42 @@ async def check_expected_calvings(session_factory, days_ahead: int = 7) -> None:
                 .where(InseminationORM.calving_event_id.is_(None))
                 .where(InseminationORM.deleted_at.is_(None))
             )
-            result = await session.execute(stmt)
-            rows = result.all()
-
-            if not rows:
-                return
-
-            # Group by tenant
-            tenant_counts: dict = {}
-            for tenant_id, _ in rows:
-                tenant_counts[tenant_id] = tenant_counts.get(tenant_id, 0) + 1
-
-            uow = SQLAlchemyUnitOfWork(lambda: session)
-            uow.users = UsersSQLAlchemyRepository(session)
-            notification_service = _build_notification_service(session)
-
-            for tenant_id, count in tenant_counts.items():
-                built = build_notification(
-                    NotificationType.CALVING_EXPECTED_SOON,
-                    count=count,
-                    days=days_ahead,
+            rows = (await session.execute(stmt)).all()
+            fresh = await _claim_new(session, NotificationType.CALVING_EXPECTED_SOON, rows)
+            if fresh:
+                await _notify_tenants(
+                    session, NotificationType.CALVING_EXPECTED_SOON, fresh, days=days_ahead
                 )
-                users_with_roles, _ = await uow.users.list_by_tenant(tenant_id, page=1, limit=1000)
-                for uwr in users_with_roles:
-                    try:
-                        await notification_service.send_notification(
-                            tenant_id=tenant_id,
-                            user_id=uwr.user.id,
-                            type=built.type,
-                            title=built.title,
-                            message=built.message,
-                            data=built.data,
-                        )
-                    except Exception as exc:
-                        logger.error(
-                            "Failed sending calving expected to user %s: %s",
-                            uwr.user.id,
-                            exc,
-                        )
-
-            logger.info("Calving expected soon: notified %d tenants", len(tenant_counts))
+            logger.info("Calving expected soon: notified %d tenants", len(fresh))
     except Exception as exc:
         logger.error("check_expected_calvings failed: %s", exc, exc_info=True)
+
+
+#: pg advisory lock id of the daily scheduled tasks ("lfsched").
+SCHEDULER_LOCK_ID = 0x6C66736368656400
+
+
+async def run_daily_tasks(engine, session_factory) -> bool:
+    """Run the daily tasks if no other process is running them.
+
+    On PostgreSQL a session-level `pg_try_advisory_lock` held on its own
+    connection makes only one process (of several workers or replicas) run
+    them; the others skip. Returns whether this process ran them.
+    """
+    if engine is None or engine.dialect.name != "postgresql":
+        await check_pending_pregnancy_checks(session_factory)
+        await check_expected_calvings(session_factory)
+        return True
+    async with engine.connect() as conn:
+        got = await conn.scalar(text("SELECT pg_try_advisory_lock(:id)"), {"id": SCHEDULER_LOCK_ID})
+        await conn.commit()
+        if not got:
+            logger.info("Scheduled tasks already running in another process; skipping")
+            return False
+        try:
+            await check_pending_pregnancy_checks(session_factory)
+            await check_expected_calvings(session_factory)
+            return True
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": SCHEDULER_LOCK_ID})
+            await conn.commit()

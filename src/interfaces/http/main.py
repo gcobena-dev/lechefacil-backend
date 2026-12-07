@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,34 +40,40 @@ from src.interfaces.http.routers import settings as settings_router
 from src.interfaces.http.routers import sire_catalog as sire_catalog_router
 from src.interfaces.middleware.auth_middleware import AuthMiddleware
 from src.interfaces.middleware.error_handler import register_error_handlers
+from src.utils.datetime_tz import DEFAULT_TZ
+
+
+def _next_run(now: datetime, run_at_hour: int) -> datetime:
+    """Next `run_at_hour`:00 in Ecuador time (DEFAULT_TZ) after `now`."""
+    local_now = now.astimezone(DEFAULT_TZ)
+    target = datetime.combine(local_now.date(), time(run_at_hour, 0), tzinfo=DEFAULT_TZ)
+    if local_now >= target:
+        target += timedelta(days=1)
+    return target
 
 
 async def _scheduler_loop(app: FastAPI, run_at_hour: int = 6) -> None:
-    """Run reproduction scheduled tasks daily at the configured hour (UTC)."""
-    from src.infrastructure.scheduler.reproduction_tasks import (
-        check_expected_calvings,
-        check_pending_pregnancy_checks,
-    )
+    """Run the daily reproduction tasks at `run_at_hour`:00 Ecuador time.
+
+    Every process runs this loop; `run_daily_tasks` takes a Postgres advisory
+    lock so only one of them does the work, and the alert log keeps each
+    alert from being sent twice.
+    """
+    from src.infrastructure.scheduler.reproduction_tasks import run_daily_tasks
 
     logger = logging.getLogger("scheduler")
     while True:
         try:
             now = datetime.now(UTC)
-            target = datetime.combine(now.date(), time(run_at_hour, 0), tzinfo=UTC)
-            if now >= target:
-                # Already past today's run time, schedule for tomorrow
-                from datetime import timedelta
-
-                target += timedelta(days=1)
+            target = _next_run(now, run_at_hour)
             wait_seconds = (target - now).total_seconds()
-            logger.info("Scheduler sleeping %.0fs until %s UTC", wait_seconds, target.isoformat())
+            logger.info("Scheduler sleeping %.0fs until %s", wait_seconds, target.isoformat())
             await asyncio.sleep(wait_seconds)
 
             session_factory = getattr(app.state, "session_factory", None)
             if session_factory:
                 logger.info("Running scheduled reproduction tasks")
-                await check_pending_pregnancy_checks(session_factory)
-                await check_expected_calvings(session_factory)
+                await run_daily_tasks(getattr(app.state, "engine", None), session_factory)
                 logger.info("Scheduled reproduction tasks completed")
         except asyncio.CancelledError:
             logger.info("Scheduler loop cancelled")

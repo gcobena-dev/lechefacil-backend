@@ -35,6 +35,7 @@ from src.infrastructure.db.orm import (
     insemination,  # noqa: F401
     scale_device,  # noqa: F401
     scale_device_record,  # noqa: F401
+    scheduled_alert_log,  # noqa: F401
 )
 
 config = context.config
