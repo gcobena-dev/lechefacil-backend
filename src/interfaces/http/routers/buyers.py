@@ -1,19 +1,27 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from uuid import UUID
 
-from src.application.errors import PermissionDenied
+from fastapi import APIRouter, Depends, Query, status
+
+from src.application.errors import NotFound, PermissionDenied
 from src.domain.models.buyer import Buyer
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
-from src.interfaces.http.schemas.buyers import BuyerCreate, BuyerResponse
+from src.interfaces.http.schemas.buyers import BuyerCreate, BuyerResponse, BuyerUpdate
 
 router = APIRouter(prefix="/buyers", tags=["buyers"])
 
 
 @router.get("/", response_model=list[BuyerResponse])
-async def list_buyers(context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)):
-    items = await uow.buyers.list(context.tenant_id)
+async def list_buyers(
+    include_inactive: bool = Query(
+        False, description="Also list deactivated buyers (for the settings screen)"
+    ),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    items = await uow.buyers.list(context.tenant_id, include_inactive=include_inactive)
     return [BuyerResponse.model_validate(item) for item in items]
 
 
@@ -33,3 +41,32 @@ async def create_buyer(
     created = await uow.buyers.add(buyer)
     await uow.commit()
     return BuyerResponse.model_validate(created)
+
+
+@router.put("/{buyer_id}", response_model=BuyerResponse)
+async def update_buyer(
+    buyer_id: UUID,
+    payload: BuyerUpdate,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    """Edit a buyer. `{"is_active": false}` deactivates it (it is never deleted:
+    its deliveries and prices keep pointing at it)."""
+    if not context.role.can_manage_catalogs():
+        raise PermissionDenied("Role not allowed to update buyers")
+    # name and is_active are NOT NULL: a null there is ignored, not stored.
+    data = {
+        k: v
+        for k, v in payload.model_dump(exclude_unset=True).items()
+        if v is not None or k in {"code", "contact"}
+    }
+    if not data:
+        buyer = await uow.buyers.get(context.tenant_id, buyer_id)
+        if not buyer:
+            raise NotFound("Buyer not found")
+        return BuyerResponse.model_validate(buyer)
+    updated = await uow.buyers.update(context.tenant_id, buyer_id, data)
+    if not updated:
+        raise NotFound("Buyer not found")
+    await uow.commit()
+    return BuyerResponse.model_validate(updated)

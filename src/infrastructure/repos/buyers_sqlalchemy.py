@@ -50,10 +50,13 @@ class BuyersSQLAlchemyRepository(BuyersRepository):
             raise ConflictError("Buyer name already exists") from exc
         return self._to_domain(orm)
 
-    async def list(self, tenant_id: UUID) -> list[Buyer]:
+    async def list(self, tenant_id: UUID, *, include_inactive: bool = True) -> list[Buyer]:
         stmt = select(BuyerORM).where(
             BuyerORM.tenant_id == tenant_id, BuyerORM.deleted_at.is_(None)
         )
+        if not include_inactive:
+            stmt = stmt.where(BuyerORM.is_active.is_(True))
+        stmt = stmt.order_by(BuyerORM.name)
         result = await self.session.execute(stmt)
         return [self._to_domain(r) for r in result.scalars().all()]
 
@@ -62,6 +65,27 @@ class BuyersSQLAlchemyRepository(BuyersRepository):
             BuyerORM.tenant_id == tenant_id, BuyerORM.id == buyer_id, BuyerORM.deleted_at.is_(None)
         )
         result = await self.session.execute(stmt)
+        orm = result.scalar_one_or_none()
+        return self._to_domain(orm) if orm else None
+
+    async def update(self, tenant_id: UUID, buyer_id: UUID, data: dict) -> Buyer | None:
+        from datetime import UTC, datetime
+
+        values = {**data, "updated_at": datetime.now(UTC), "version": BuyerORM.version + 1}
+        stmt = (
+            update(BuyerORM)
+            .where(
+                BuyerORM.tenant_id == tenant_id,
+                BuyerORM.id == buyer_id,
+                BuyerORM.deleted_at.is_(None),
+            )
+            .values(**values)
+            .returning(BuyerORM)
+        )
+        try:
+            result = await self.session.execute(stmt)
+        except IntegrityError as exc:
+            raise ConflictError("Buyer name already exists") from exc
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
 
