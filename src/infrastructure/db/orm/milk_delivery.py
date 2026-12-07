@@ -34,6 +34,8 @@ class MilkDeliveryORM(Base):
     amount: Mapped[str] = mapped_column(DECIMAL(12, 2), nullable=False)
     notes: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     client_request_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # User that registered the row (None for old rows and for the scale itself)
+    recorded_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

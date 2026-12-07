@@ -27,6 +27,7 @@ class MilkProduction:
     amount: Decimal | None = None
     notes: str | None = None
     client_request_id: UUID | None = None
+    recorded_by: UUID | None = None
     deleted_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -51,6 +52,7 @@ class MilkProduction:
         amount: Decimal | None = None,
         notes: str | None = None,
         client_request_id: UUID | None = None,
+        recorded_by: UUID | None = None,
     ) -> MilkProduction:
         if date_time.tzinfo is None:
             date_time = date_time.replace(tzinfo=UTC)
@@ -73,6 +75,7 @@ class MilkProduction:
             amount=amount,
             notes=notes,
             client_request_id=client_request_id,
+            recorded_by=recorded_by,
             created_at=now,
             updated_at=now,
             version=1,

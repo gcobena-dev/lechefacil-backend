@@ -83,6 +83,8 @@ class HealthRecordORM(Base):
     # owner_type='HEALTH_EVENT' and owner_id=this.id
 
     # Audit fields
+    # User that registered the row (None for old rows and for the scale itself)
+    recorded_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

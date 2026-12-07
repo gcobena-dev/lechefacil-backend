@@ -14,6 +14,7 @@ class MilkProductionORM(Base):
     __table_args__ = (
         Index("ix_milk_productions_tenant_animal_date", "tenant_id", "animal_id", "date"),
         Index("ix_milk_productions_lactation", "lactation_id"),
+        Index("ix_milk_productions_tenant_recorded_by_date", "tenant_id", "recorded_by", "date"),
         # Idempotency for offline replay: the device generates the id, so re-sending
         # a queued record returns the original instead of creating a twin.
         Index(
@@ -54,6 +55,8 @@ class MilkProductionORM(Base):
     amount: Mapped[str | None] = mapped_column(DECIMAL(12, 2), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     client_request_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # User that registered the row (None for old rows and for the scale itself)
+    recorded_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

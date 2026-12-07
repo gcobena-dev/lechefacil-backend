@@ -77,6 +77,7 @@ class AnimalEventResponse(BaseModel):
     data: dict | None
     parent_event_id: UUID | None
     new_status_id: UUID | None
+    recorded_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
     version: int

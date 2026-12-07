@@ -29,6 +29,7 @@ class AnimalEvent:
     data: dict | None = None
     parent_event_id: UUID | None = None
     new_status_id: UUID | None = None
+    recorded_by: UUID | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     version: int = 1
@@ -43,6 +44,7 @@ class AnimalEvent:
         data: dict | None = None,
         parent_event_id: UUID | None = None,
         new_status_id: UUID | None = None,
+        recorded_by: UUID | None = None,
     ) -> AnimalEvent:
         now = datetime.now(UTC)
         # Ensure occurred_at is timezone-aware and in UTC
@@ -60,6 +62,7 @@ class AnimalEvent:
             data=data,
             parent_event_id=parent_event_id,
             new_status_id=new_status_id,
+            recorded_by=recorded_by,
             created_at=now,
             updated_at=now,
             version=1,

@@ -27,6 +27,8 @@ class AnimalEventORM(Base):
     data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     parent_event_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     new_status_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # User that registered the row (None for old rows and for the scale itself)
+    recorded_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

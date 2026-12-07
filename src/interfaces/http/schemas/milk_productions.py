@@ -57,6 +57,7 @@ class MilkProductionResponse(BaseModel):
     amount: Decimal | None
     notes: str | None
     client_request_id: UUID | None = None
+    recorded_by: UUID | None = None
     version: int
     created_at: datetime
     updated_at: datetime
