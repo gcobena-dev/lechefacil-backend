@@ -50,6 +50,7 @@ from src.application.services.health_protocols import (
 from src.application.services.herd_status import AnimalHerdStatus, ReproStatus, load_herd_status
 from src.application.services.production_drop import (
     daily_liters,
+    daily_shift_counts,
     detect_production_drops,
 )
 from src.application.services.production_drop import (
@@ -394,7 +395,11 @@ def protocol_items(due, vaccinations, animals: dict[UUID, Animal], on_date: date
 
 def drop_items(animals, herd, productions, on_date: date) -> list[TodayItem]:
     items = []
-    for drop in detect_production_drops(daily_liters(productions), on_date):
+    productions = list(productions)
+    drops = detect_production_drops(
+        daily_liters(productions), on_date, daily_shift_counts(productions)
+    )
+    for drop in drops:
         animal = animals.get(drop.animal_id)
         st = herd.get(drop.animal_id)
         if (

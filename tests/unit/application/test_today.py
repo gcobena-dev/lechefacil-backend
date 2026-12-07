@@ -7,7 +7,11 @@ from uuid import uuid4
 
 from src.application.services.daily_summary import MilkLine, format_daily_summary
 from src.application.services.herd_status import ServiceInfo, derive_herd_status
-from src.application.services.production_drop import detect_production_drops
+from src.application.services.production_drop import (
+    daily_liters,
+    daily_shift_counts,
+    detect_production_drops,
+)
 from src.application.services.today import (
     SECTION_KEYS,
     TodayItem,
@@ -162,25 +166,45 @@ def test_production_drop_rules():
     daily = {
         # 10 L/day for 14 days, then 7 L/day: -30 %
         a: {
-            **{D - timedelta(days=i): Decimal("10") for i in range(3, 17)},
-            **{D - timedelta(days=i): Decimal("7") for i in range(0, 3)},
+            **{D - timedelta(days=i): Decimal("10") for i in range(4, 18)},
+            **{D - timedelta(days=i): Decimal("7") for i in range(1, 4)},
         },
         # 8.5 L/day: -15 %, not a drop
         b: {
-            **{D - timedelta(days=i): Decimal("10") for i in range(3, 17)},
-            **{D - timedelta(days=i): Decimal("8.5") for i in range(0, 3)},
+            **{D - timedelta(days=i): Decimal("10") for i in range(4, 18)},
+            **{D - timedelta(days=i): Decimal("8.5") for i in range(1, 4)},
         },
         # Not enough baseline days
         c: {
-            **{D - timedelta(days=i): Decimal("10") for i in range(3, 8)},
-            **{D - timedelta(days=i): Decimal("1") for i in range(0, 3)},
+            **{D - timedelta(days=i): Decimal("10") for i in range(4, 9)},
+            **{D - timedelta(days=i): Decimal("1") for i in range(1, 4)},
         },
     }
     drops = detect_production_drops(daily, D)
     assert [(d.animal_id, d.change_pct) for d in drops] == [(a, -30)]
-    # Today not yet recorded: two recent days are enough.
-    del daily[a][D]
+    # One recent day missing: two recent days are enough.
+    del daily[a][D - timedelta(days=1)]
     assert [d.animal_id for d in detect_production_drops(daily, D)] == [a]
+
+
+def test_production_drop_ignores_today_and_incomplete_days():
+    cow = uuid4()
+    rows = [
+        prod(cow, D - timedelta(days=i), shift, "5") for i in range(1, 18) for shift in ("AM", "PM")
+    ]
+    # Today only the morning is recorded: half a day is not a drop.
+    rows.append(prod(cow, D, "AM", "5"))
+    daily, shifts = daily_liters(rows), daily_shift_counts(rows)
+    assert detect_production_drops(daily, D, shifts) == []
+
+    # The afternoons of the last two days are missing: those days are
+    # incomplete and skipped (only one full recent day is left).
+    half = {D - timedelta(days=1), D - timedelta(days=2)}
+    rows = [r for r in rows if not (r.date in half and r.shift == "PM")]
+    daily, shifts = daily_liters(rows), daily_shift_counts(rows)
+    assert detect_production_drops(daily, D, shifts) == []
+    # Without the shift counts those half days would raise a false alarm.
+    assert [d.animal_id for d in detect_production_drops(daily, D)] == [cow]
 
 
 def _section(key, n, severity="warning"):
