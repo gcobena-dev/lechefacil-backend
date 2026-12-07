@@ -4,11 +4,12 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool, text
+from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from src.config.settings import get_settings
 from src.infrastructure.db.base import Base
+from src.infrastructure.db.migration_schema import prepare_schema
 from src.infrastructure.db.orm import (
     access_request,  # noqa: F401
     animal,  # noqa: F401
@@ -72,22 +73,8 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def _prepare_schema(connection) -> None:
-    """Make the migrations runnable on an empty database.
-
-    Creates the schema when it is missing and puts it first in the search_path
-    of this connection, so the early migrations that create tables without a
-    schema land in it too. On a database that already has the schema (prod) it
-    changes nothing: prod sets the same search_path at the database level.
-    """
-    if connection.dialect.name != "postgresql":
-        return
-    connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
-    connection.execute(text(f"SET search_path TO {SCHEMA}, public"))
-
-
 def do_run_migrations(connection) -> None:
-    _prepare_schema(connection)
+    prepare_schema(connection, SCHEMA)
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
