@@ -221,3 +221,36 @@ async def test_workers_cannot_void(farm):
     calving = await _register(factory, cow_id, "CALVING", NOW - timedelta(days=1))
     with pytest.raises(PermissionDenied):
         await _void(factory, cow_id, calving.event.id, role=Role.WORKER)
+
+
+def test_void_locks_the_event_row():
+    from sqlalchemy.dialects import postgresql
+
+    from src.infrastructure.repos.animal_events_sqlalchemy import (
+        AnimalEventsSQLAlchemyRepository,
+    )
+
+    stmt = AnimalEventsSQLAlchemyRepository.get_statement(uuid4(), uuid4(), for_update=True)
+    assert "FOR UPDATE" in str(stmt.compile(dialect=postgresql.dialect()))
+    plain = AnimalEventsSQLAlchemyRepository.get_statement(uuid4(), uuid4())
+    assert "FOR UPDATE" not in str(plain.compile(dialect=postgresql.dialect()))
+
+
+async def test_void_reads_the_event_with_a_lock(farm, monkeypatch):
+    factory, statuses = farm
+    cow_id, _ = await _dry_pregnant_cow(factory, statuses)
+    calving = await _register(factory, cow_id, "CALVING", NOW - timedelta(days=10))
+    from src.infrastructure.repos.animal_events_sqlalchemy import (
+        AnimalEventsSQLAlchemyRepository,
+    )
+
+    calls = []
+    original = AnimalEventsSQLAlchemyRepository.get
+
+    async def spy(self, tenant_id, event_id, *, for_update=False):
+        calls.append(for_update)
+        return await original(self, tenant_id, event_id, for_update=for_update)
+
+    monkeypatch.setattr(AnimalEventsSQLAlchemyRepository, "get", spy)
+    await _void(factory, cow_id, calving.event.id)
+    assert calls[0] is True

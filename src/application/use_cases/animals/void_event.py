@@ -370,7 +370,10 @@ async def execute(
     if not reason:
         raise ValidationError("Indica el motivo de la anulación")
 
-    event = await uow.animal_events.get(tenant_id, payload.event_id)
+    # Locked until commit: two concurrent voids of the same event would both
+    # see it not voided and revert it twice (e.g. return the straws twice).
+    # The second one waits here and then finds it voided.
+    event = await uow.animal_events.get(tenant_id, payload.event_id, for_update=True)
     if event is None or event.animal_id != payload.animal_id:
         raise NotFound("Event not found")
     if event.is_voided:

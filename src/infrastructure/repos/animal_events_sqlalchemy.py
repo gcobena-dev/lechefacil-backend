@@ -61,12 +61,24 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
         await self.session.flush()
         return self._to_domain(orm)
 
-    async def get(self, tenant_id: UUID, event_id: UUID) -> AnimalEvent | None:
+    @staticmethod
+    def get_statement(tenant_id: UUID, event_id: UUID, *, for_update: bool = False):
         stmt = (
             select(AnimalEventORM)
             .where(AnimalEventORM.tenant_id == tenant_id)
             .where(AnimalEventORM.id == event_id)
         )
+        if for_update:
+            # Row lock until commit, and the latest committed values (not the
+            # copy this session may already hold).
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        return stmt
+
+    async def get(
+        self, tenant_id: UUID, event_id: UUID, *, for_update: bool = False
+    ) -> AnimalEvent | None:
+        """`for_update=True` locks the row (SELECT ... FOR UPDATE) until commit."""
+        stmt = self.get_statement(tenant_id, event_id, for_update=for_update)
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
