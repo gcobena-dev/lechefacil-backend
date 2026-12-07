@@ -230,6 +230,9 @@ def create_app(
     api.include_router(deliveries_router.router)
     api.include_router(settings_router.router)
     api.include_router(dashboard.router)
+    from src.interfaces.http.routers import analysis as analysis_router
+
+    api.include_router(analysis_router.router)
     api.include_router(reports.router)
     api.include_router(mobile.router)
     api.include_router(notifications.router)
