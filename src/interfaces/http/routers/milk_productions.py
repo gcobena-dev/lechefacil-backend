@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import date as DtDate
-from datetime import time as DtTime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 
-from src.application.errors import PermissionDenied
+from src.application.errors import NotFound, PermissionDenied, ValidationError
 from src.application.events.dispatcher import dispatch_events
 from src.application.events.models import (
     ProductionBulkRecordedEvent,
@@ -15,6 +15,16 @@ from src.application.events.models import (
     ProductionRecordedEvent,
 )
 from src.application.patching import resolve_patch
+from src.application.services.milk_pricing import (
+    get_or_create_tenant_config,
+    resolve_milk_price,
+)
+from src.application.services.milk_productions import (
+    ensure_milkable_animal,
+    shift_datetime,
+    shift_of,
+    to_liters,
+)
 from src.application.use_cases.animals import auto_link_production_to_lactation
 from src.domain.models.milk_production import MilkProduction
 from src.domain.value_objects.owner_type import OwnerType
@@ -40,19 +50,31 @@ from src.utils.datetime_tz import local_date, local_today
 router = APIRouter(prefix="/milk-productions", tags=["milk-productions"])
 
 
-def _to_liters(input_unit: str, quantity: Decimal, density: Decimal) -> tuple[Decimal, list[str]]:
-    warnings: list[str] = []
-    if density < Decimal("1.02") or density > Decimal("1.04"):
-        warnings.append("density out of typical range (1.02–1.04)")
-    if input_unit == "l":
-        vol = quantity
-    elif input_unit == "kg":
-        vol = quantity / density
-    elif input_unit == "lb":
-        vol = (quantity / Decimal("2.20462")) / density
-    else:
-        raise ValueError("invalid unit")
-    return (vol.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP), warnings)
+def _resolve_datetime(day: DtDate | None, date_time: datetime | None, shift: str) -> datetime:
+    """Precedence: (1) date + shift, (2) explicit date_time, (3) today + shift."""
+    if day is not None:
+        return shift_datetime(day, shift)
+    if date_time is not None:
+        return date_time if date_time.tzinfo else date_time.replace(tzinfo=UTC)
+    return shift_datetime(local_today(), shift)
+
+
+def _conflict(animal_id, day, shift_val, input_quantity, dup) -> dict:
+    return {
+        "animal_id": str(animal_id),
+        "date": str(day),
+        "shift": shift_val,
+        "input_quantity": str(input_quantity),
+        "existing_date_time": dup.date_time.isoformat(),
+        "existing_volume_l": str(dup.volume_l),
+    }
+
+
+async def _find_same_shift(uow, tenant_id: UUID, animal_id: UUID, day: DtDate, shift_val: str):
+    existing_same = await uow.milk_productions.list(
+        tenant_id, date_from=day, date_to=day, animal_id=animal_id
+    )
+    return next((e for e in existing_same if (e.shift or shift_of(e.date_time)) == shift_val), None)
 
 
 @router.get("/", response_model=MilkProductionListResponse)
@@ -67,16 +89,11 @@ async def list_productions(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
-    from uuid import UUID as _UUID
-
+    # `date` is the business day (Ecuador) of each production, so both bounds
+    # are inclusive days: there is no UTC spill-over to compensate for.
     df = DtDate.fromisoformat(date_from) if date_from else None
     dt = DtDate.fromisoformat(date_to) if date_to else None
-    # Include UTC spillover by extending date_to by +1 day
-    if dt is not None:
-        from datetime import timedelta as _Td
-
-        dt = dt + _Td(days=1)
-    aid = _UUID(animal_id) if animal_id else None
+    aid = UUID(animal_id) if animal_id else None
     total = await uow.milk_productions.count(
         context.tenant_id,
         date_from=df,
@@ -129,98 +146,33 @@ async def create_production(
         if prior is not None:
             response.status_code = status.HTTP_200_OK
             return MilkProductionResponse.model_validate(prior)
-    from src.domain.models.tenant_config import TenantConfig
 
-    cfg = await uow.tenant_config.get(context.tenant_id)
-    if not cfg:
-        # Get most recent price to populate default config
-        most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-        cfg = TenantConfig(
-            tenant_id=context.tenant_id,
-            default_buyer_id=most_recent_price.buyer_id if most_recent_price else None,
-            default_price_per_l=most_recent_price.price_per_l if most_recent_price else None,
-            default_currency=most_recent_price.currency if most_recent_price else "USD",
-        )
-        cfg = await uow.tenant_config.upsert(cfg)
+    await ensure_milkable_animal(uow, context.tenant_id, payload.animal_id)
+
+    cfg = await get_or_create_tenant_config(uow, context.tenant_id)
     density = payload.density if payload.density is not None else cfg.default_density
     unit = (
         payload.input_unit if payload.input_unit is not None else cfg.default_production_input_unit
     )
-    vol_l, _ = _to_liters(unit, payload.input_quantity, density)
-    # Resolve datetime preferring provided business date + shift
-    # Precedence: (1) date + shift, (2) explicit date_time, (3) today + shift
-    dt: datetime | None = None
-    shift = (payload.shift or "AM").upper()
-    if payload.date is not None:
-        # Simple convention: AM -> 06:00, PM -> 18:00 UTC
-        base_time = DtTime(hour=6, minute=0) if shift == "AM" else DtTime(hour=18, minute=0)
-        dt = datetime.combine(payload.date, base_time).replace(tzinfo=UTC)
-    elif payload.date_time is not None:
-        dt = (
-            payload.date_time if payload.date_time.tzinfo else payload.date_time.replace(tzinfo=UTC)
-        )
-    else:
-        d = local_today()
-        base_time = DtTime(hour=6, minute=0) if shift == "AM" else DtTime(hour=18, minute=0)
-        dt = datetime.combine(d, base_time).replace(tzinfo=UTC)
-    # Resolve buyer & price snapshot for approximate value
-    buyer_id = payload.buyer_id or (cfg.default_buyer_id if cfg else None)
-    price = None
-    currency = cfg.default_currency if cfg else "USD"
-    if buyer_id is not None:
-        p = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), buyer_id)
-        if p is not None:
-            price = p.price_per_l
-            currency = p.currency
-    if price is None:
-        p = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), None)
-        if p is not None:
-            price = p.price_per_l
-            currency = p.currency
-    if price is None and cfg and cfg.default_price_per_l is not None:
-        price = cfg.default_price_per_l
-        currency = cfg.default_currency
-
-    # Final fallback: use most recent price if no other price is found
-    if price is None:
-        most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-        if most_recent_price:
-            price = most_recent_price.price_per_l
-            currency = most_recent_price.currency
-    amount = (vol_l * price).quantize(Decimal("0.01")) if price is not None else None
+    vol_l, _ = to_liters(unit, payload.input_quantity, density)
+    dt = _resolve_datetime(payload.date, payload.date_time, (payload.shift or "AM").upper())
+    buyer_id = payload.buyer_id or cfg.default_buyer_id
+    price = await resolve_milk_price(uow, context.tenant_id, local_date(dt), buyer_id, cfg)
 
     # Determine shift to persist
-    shift_val = (payload.shift or ("AM" if dt.hour < 12 else "PM")).upper()
+    shift_val = (payload.shift or shift_of(dt)).upper()
     # Prevent duplicate per animal/day/shift
-    existing_same = await uow.milk_productions.list(
-        context.tenant_id,
-        date_from=local_date(dt),
-        date_to=local_date(dt),
-        animal_id=payload.animal_id,
-    )
-    dup = next(
-        (
-            e
-            for e in existing_same
-            if getattr(e, "shift", ("AM" if e.date_time.hour < 12 else "PM")) == shift_val
-        ),
-        None,
+    dup = await _find_same_shift(
+        uow, context.tenant_id, payload.animal_id, local_date(dt), shift_val
     )
     if dup is not None:
-        from src.application.errors import ValidationError
-
         raise ValidationError(
             "Ya existe un registro para este animal en el mismo día y turno",
             details={
                 "conflicts": [
-                    {
-                        "animal_id": str(payload.animal_id),
-                        "date": str(local_date(dt)),
-                        "shift": shift_val,
-                        "input_quantity": str(payload.input_quantity),
-                        "existing_date_time": dup.date_time.isoformat(),
-                        "existing_volume_l": str(dup.volume_l),
-                    }
+                    _conflict(
+                        payload.animal_id, local_date(dt), shift_val, payload.input_quantity, dup
+                    )
                 ]
             },
         )
@@ -241,16 +193,14 @@ async def create_production(
         input_quantity=payload.input_quantity,
         density=density,
         volume_l=vol_l,
-        price_snapshot=price,
-        currency=currency,
-        amount=amount,
+        price_snapshot=price.price_per_l,
+        currency=price.currency,
+        amount=price.amount_for(vol_l),
         notes=payload.notes,
         client_request_id=payload.client_request_id,
+        recorded_by=context.user_id,
     )
     created = await uow.milk_productions.add(mp)
-
-    # Get animal details for notification
-    await uow.animals.get(context.tenant_id, payload.animal_id)
 
     # Default event: production recorded
     event: ProductionRecordedEvent | ProductionLowEvent = ProductionRecordedEvent(
@@ -263,35 +213,26 @@ async def create_production(
         date_time=dt,
     )
 
-    # Check for low production: below this animal's recent average (last 30 days, excluding today)
-    from datetime import timedelta
-
-    try:
-        date_from = local_date(dt) - timedelta(days=30)
-        date_to = local_date(dt) - timedelta(days=1)
-        history = await uow.milk_productions.list(
-            context.tenant_id,
-            date_from=date_from,
-            date_to=date_to,
-            animal_id=payload.animal_id,
-        )
-        if history:
-            total_hist = sum(h.volume_l for h in history)
-            avg_hist = (total_hist / len(history)) if len(history) > 0 else None
-            if avg_hist is not None and vol_l < avg_hist:
-                event = ProductionLowEvent(
-                    tenant_id=context.tenant_id,
-                    actor_user_id=context.user_id,
-                    production_id=created.id,
-                    animal_id=payload.animal_id,
-                    volume_l=vol_l,
-                    avg_hist=float(f"{avg_hist:.2f}"),
-                    shift=shift_val,
-                    date_time=dt,
-                )
-    except Exception:
-        # If averaging fails, fallback to normal notification without raising
-        pass
+    # Low production: below this animal's average of the previous 30 days.
+    history = await uow.milk_productions.list(
+        context.tenant_id,
+        date_from=local_date(dt) - timedelta(days=30),
+        date_to=local_date(dt) - timedelta(days=1),
+        animal_id=payload.animal_id,
+    )
+    if history:
+        avg_hist = sum(h.volume_l for h in history) / len(history)
+        if vol_l < avg_hist:
+            event = ProductionLowEvent(
+                tenant_id=context.tenant_id,
+                actor_user_id=context.user_id,
+                production_id=created.id,
+                animal_id=payload.animal_id,
+                volume_l=vol_l,
+                avg_hist=float(f"{avg_hist:.2f}"),
+                shift=shift_val,
+                date_time=dt,
+            )
 
     # Emit event and commit
     uow.add_event(event)
@@ -317,67 +258,22 @@ async def create_productions_bulk(
 ) -> MilkProductionsBulkResponse:
     if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create productions")
-    from src.domain.models.tenant_config import TenantConfig
 
-    cfg = await uow.tenant_config.get(context.tenant_id)
-    if not cfg:
-        # Get most recent price to populate default config
-        most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-        cfg = TenantConfig(
-            tenant_id=context.tenant_id,
-            default_buyer_id=most_recent_price.buyer_id if most_recent_price else None,
-            default_price_per_l=most_recent_price.price_per_l if most_recent_price else None,
-            default_currency=most_recent_price.currency if most_recent_price else "USD",
-        )
-        cfg = await uow.tenant_config.upsert(cfg)
+    cfg = await get_or_create_tenant_config(uow, context.tenant_id)
     # Resolve shared parameters for the batch
     density_shared = payload.density if payload.density is not None else cfg.default_density
     unit_shared = (
         payload.input_unit if payload.input_unit is not None else cfg.default_production_input_unit
     )
-    # Resolve datetime preferring provided business date + shift (batch)
-    # Precedence: (1) date + shift, (2) explicit date_time, (3) today + shift
-    sh = (payload.shift or "AM").upper()
-    if payload.date is not None:
-        base_time = DtTime(hour=6, minute=0) if sh == "AM" else DtTime(hour=18, minute=0)
-        dt_shared = datetime.combine(payload.date, base_time).replace(tzinfo=UTC)
-    elif payload.date_time is not None:
-        dt_shared = (
-            payload.date_time if payload.date_time.tzinfo else payload.date_time.replace(tzinfo=UTC)
-        )
-    else:
-        d = local_today()
-        base_time = DtTime(hour=6, minute=0) if sh == "AM" else DtTime(hour=18, minute=0)
-        dt_shared = datetime.combine(d, base_time).replace(tzinfo=UTC)
-    # Resolve price snapshot and currency based on buyer/date
-    buyer_shared = payload.buyer_id or (cfg.default_buyer_id if cfg else None)
-    price_shared = None
-    currency_shared = cfg.default_currency if cfg else "USD"
-    if buyer_shared is not None:
-        p = await uow.milk_prices.get_for_date(
-            context.tenant_id, local_date(dt_shared), buyer_shared
-        )
-        if p is not None:
-            price_shared = p.price_per_l
-            currency_shared = p.currency
-    if price_shared is None:
-        p = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt_shared), None)
-        if p is not None:
-            price_shared = p.price_per_l
-            currency_shared = p.currency
-    if price_shared is None and cfg and cfg.default_price_per_l is not None:
-        price_shared = cfg.default_price_per_l
-        currency_shared = cfg.default_currency
-
-    # Final fallback: use most recent price if no other price is found
-    if price_shared is None:
-        most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-        if most_recent_price:
-            price_shared = most_recent_price.price_per_l
-            currency_shared = most_recent_price.currency
+    dt_shared = _resolve_datetime(payload.date, payload.date_time, (payload.shift or "AM").upper())
+    day_shared = local_date(dt_shared)
+    shift_val = (payload.shift or shift_of(dt_shared)).upper()
+    buyer_shared = payload.buyer_id or cfg.default_buyer_id
+    price = await resolve_milk_price(uow, context.tenant_id, day_shared, buyer_shared, cfg)
 
     results: list[MilkProductionResponse] = []
     conflicts: list[dict] = []
+    invalid: list[dict] = []
     skipped: list[MilkProductionSkipped] = []
     skip_conflicts = payload.on_conflict == "skip"
     for item in payload.items:
@@ -400,27 +296,16 @@ async def create_productions_bulk(
                 )
                 continue
 
-        vol_l, _ = _to_liters(unit_shared, item.input_quantity, density_shared)
-        amount = (
-            (vol_l * price_shared).quantize(Decimal("0.01")) if price_shared is not None else None
-        )
-        # Compute shift to persist
-        shift_val = (payload.shift or ("AM" if dt_shared.hour < 12 else "PM")).upper()
-        # Validate duplicates per animal/day/shift
-        existing_same = await uow.milk_productions.list(
-            context.tenant_id,
-            date_from=local_date(dt_shared),
-            date_to=local_date(dt_shared),
-            animal_id=item.animal_id,
-        )
-        dup = next(
-            (
-                e
-                for e in existing_same
-                if getattr(e, "shift", ("AM" if e.date_time.hour < 12 else "PM")) == shift_val
-            ),
-            None,
-        )
+        # The animal must be of this farm, female and active. The whole batch
+        # is rejected with the list of offending animals, like conflicts are.
+        try:
+            await ensure_milkable_animal(uow, context.tenant_id, item.animal_id)
+        except (NotFound, ValidationError) as exc:
+            invalid.append({"animal_id": str(item.animal_id), "message": exc.message})
+            continue
+
+        vol_l, _ = to_liters(unit_shared, item.input_quantity, density_shared)
+        dup = await _find_same_shift(uow, context.tenant_id, item.animal_id, day_shared, shift_val)
         if dup is not None:
             # "skip" lets a partially-synced batch finish: reporting the rows the
             # server already has beats blocking the other animals forever.
@@ -428,7 +313,7 @@ async def create_productions_bulk(
                 skipped.append(
                     MilkProductionSkipped(
                         animal_id=item.animal_id,
-                        date=local_date(dt_shared),
+                        date=day_shared,
                         shift=shift_val,
                         input_quantity=item.input_quantity,
                         reason="duplicate",
@@ -438,14 +323,7 @@ async def create_productions_bulk(
                 )
                 continue
             conflicts.append(
-                {
-                    "animal_id": str(item.animal_id),
-                    "date": str(local_date(dt_shared)),
-                    "shift": shift_val,
-                    "input_quantity": str(item.input_quantity),
-                    "existing_date_time": dup.date_time.isoformat(),
-                    "existing_volume_l": str(dup.volume_l),
-                }
+                _conflict(item.animal_id, day_shared, shift_val, item.input_quantity, dup)
             )
             continue
 
@@ -464,18 +342,22 @@ async def create_productions_bulk(
             input_quantity=item.input_quantity,
             density=density_shared,
             volume_l=vol_l,
-            price_snapshot=price_shared,
-            currency=currency_shared,
-            amount=amount,
+            price_snapshot=price.price_per_l,
+            currency=price.currency,
+            amount=price.amount_for(vol_l),
             notes=payload.notes,
             client_request_id=item.client_request_id,
+            recorded_by=context.user_id,
         )
         created = await uow.milk_productions.add(mp)
         results.append(MilkProductionResponse.model_validate(created))
+    if invalid:
+        raise ValidationError(
+            "Algunos animales no pueden registrar leche (no existen, son machos o están de baja)",
+            details={"invalid_animals": invalid},
+        )
     # If there were conflicts, abort with detailed validation error
     if conflicts:
-        from src.application.errors import ValidationError
-
         raise ValidationError(
             "Algunos animales ya tienen registro para ese día/turno",
             details={"conflicts": conflicts},
@@ -516,7 +398,10 @@ async def update_production(
 ):
     if not context.role.can_update():
         raise PermissionDenied("Role not allowed to update productions")
-    from uuid import UUID as _UUID
+
+    existing = await uow.milk_productions.get(context.tenant_id, UUID(production_id))
+    if not existing:
+        raise NotFound("Production not found")
 
     updates: dict = {}
     # Update date_time via explicit date_time or via date/shift
@@ -524,26 +409,17 @@ async def update_production(
     if payload.date_time is not None:
         dt_override = payload.date_time
     elif payload.date is not None or payload.shift is not None:
-        # Load existing to compute base date/shift
-        existing = await uow.milk_productions.get(context.tenant_id, _UUID(production_id))
-        if not existing:
-            from src.application.errors import NotFound
-
-            raise NotFound("Production not found")
         d = payload.date or existing.date
-        sh = (payload.shift or ("AM" if existing.date_time.hour < 12 else "PM")).upper()
-        base_time = DtTime(hour=6, minute=0) if sh == "AM" else DtTime(hour=18, minute=0)
-        dt_override = datetime.combine(d, base_time).replace(tzinfo=UTC)
+        sh = (payload.shift or existing.shift or shift_of(existing.date_time)).upper()
+        dt_override = shift_datetime(d, sh)
     if dt_override is not None:
         if dt_override.tzinfo is None:
             dt_override = dt_override.replace(tzinfo=UTC)
         updates["date_time"] = dt_override
         updates["date"] = local_date(dt_override)
         # If shift not explicitly provided, recompute from new date_time
-        updates["shift"] = "AM" if dt_override.hour < 12 else "PM"
+        updates["shift"] = shift_of(dt_override)
     # An explicit `shift` wins over the one derived from `date_time` above.
-    # `notes` was accepted by the schema and then never written, so editing the
-    # note on a production looked like it saved and changed nothing.
     updates.update(
         resolve_patch(
             payload,
@@ -552,91 +428,56 @@ async def update_production(
             nullable={"animal_id", "buyer_id", "notes"},
         )
     )
+    if updates.get("animal_id") is not None and updates["animal_id"] != existing.animal_id:
+        await ensure_milkable_animal(uow, context.tenant_id, updates["animal_id"])
     # If any of unit/quantity/density changed, recompute volume
     if {"input_unit", "input_quantity", "density"} & updates.keys():
-        existing = await uow.milk_productions.get(context.tenant_id, _UUID(production_id))
-        if not existing:
-            from src.application.errors import NotFound
-
-            raise NotFound("Production not found")
         unit = updates.get("input_unit", existing.input_unit)
         qty = updates.get("input_quantity", existing.input_quantity)
         den = updates.get("density", existing.density)
-        vol_l, _ = _to_liters(unit, qty, den)
+        vol_l, _ = to_liters(unit, qty, den)
         updates["volume_l"] = vol_l
     # If date/buyer/volume changed, recompute price snapshot and amount
-    if {"date_time", "buyer_id", "volume_l", "shift"} & updates.keys():
-        existing = await uow.milk_productions.get(context.tenant_id, _UUID(production_id))
-        if not existing:
-            from src.application.errors import NotFound
-
-            raise NotFound("Production not found")
+    if {"date_time", "buyer_id", "volume_l", "shift", "animal_id"} & updates.keys():
         dt = updates.get("date_time", existing.date_time)
-        sh = updates.get(
-            "shift", getattr(existing, "shift", ("AM" if existing.date_time.hour < 12 else "PM"))
-        )
+        sh = updates.get("shift", existing.shift or shift_of(existing.date_time))
+        animal_after = updates.get("animal_id", existing.animal_id)
         # Prevent duplicate per animal/day/shift after update
-        same = await uow.milk_productions.list(
+        if animal_after is not None:
+            same = await uow.milk_productions.list(
+                context.tenant_id,
+                date_from=local_date(dt),
+                date_to=local_date(dt),
+                animal_id=animal_after,
+            )
+            if any(r.id != existing.id and (r.shift or shift_of(r.date_time)) == sh for r in same):
+                raise ValidationError("Ya existe un registro para este animal en ese día/turno")
+        cfg = await uow.tenant_config.get(context.tenant_id)
+        price = await resolve_milk_price(
+            uow,
             context.tenant_id,
-            date_from=local_date(dt),
-            date_to=local_date(dt),
-            animal_id=updates.get("animal_id", existing.animal_id),
+            local_date(dt),
+            updates.get("buyer_id", existing.buyer_id),
+            cfg,
+            default_currency=existing.currency,
         )
-        if any(
-            r.id != existing.id
-            and getattr(r, "shift", ("AM" if r.date_time.hour < 12 else "PM")) == sh
-            for r in same
-        ):
-            from src.application.errors import ValidationError
-
-            raise ValidationError("Ya existe un registro para este animal en ese día/turno")
-        bid = updates.get("buyer_id", existing.buyer_id)
-        vol = updates.get("volume_l", existing.volume_l)
-        price = None
-        currency = existing.currency
-        if bid is not None:
-            p = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), bid)
-            if p is not None:
-                price = p.price_per_l
-                currency = p.currency
-        if price is None:
-            p = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), None)
-            if p is not None:
-                price = p.price_per_l
-                currency = p.currency
-        if price is None:
-            cfg = await uow.tenant_config.get(context.tenant_id)
-            if cfg and cfg.default_price_per_l is not None:
-                price = cfg.default_price_per_l
-                currency = cfg.default_currency
-
-        # Final fallback: use most recent price if no other price is found
-        if price is None:
-            most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-            if most_recent_price:
-                price = most_recent_price.price_per_l
-                currency = most_recent_price.currency
-        if price is not None:
-            updates["price_snapshot"] = price
-            updates["currency"] = currency
-            updates["amount"] = (vol * price).quantize(Decimal("0.01"))
+        if price.price_per_l is not None:
+            updates["price_snapshot"] = price.price_per_l
+            updates["currency"] = price.currency
+            updates["amount"] = price.amount_for(updates.get("volume_l", existing.volume_l))
     # Re-link lactation when date_time or animal_id changes
     if {"date_time", "animal_id"} & updates.keys():
-        existing = await uow.milk_productions.get(context.tenant_id, _UUID(production_id))
-        if not existing:
-            from src.application.errors import NotFound
-
-            raise NotFound("Production not found")
         new_dt = updates.get("date_time", existing.date_time)
         new_animal = updates.get("animal_id", existing.animal_id)
-        lact_id = await auto_link_production_to_lactation.execute(
-            uow, context.tenant_id, new_animal, new_dt
+        updates["lactation_id"] = (
+            await auto_link_production_to_lactation.execute(
+                uow, context.tenant_id, new_animal, new_dt
+            )
+            if new_animal is not None
+            else None
         )
-        updates["lactation_id"] = lact_id
-    updated = await uow.milk_productions.update(context.tenant_id, _UUID(production_id), updates)
+    updated = await uow.milk_productions.update(context.tenant_id, UUID(production_id), updates)
     if not updated:
-        from src.application.errors import NotFound
-
         raise NotFound("Production not found")
     await uow.commit()
     return MilkProductionResponse.model_validate(updated)
@@ -648,12 +489,9 @@ async def delete_production(
 ):
     if not context.role.can_delete_milk():
         raise PermissionDenied("Role not allowed to delete productions")
-    from uuid import UUID as _UUID
 
-    ok = await uow.milk_productions.delete(context.tenant_id, _UUID(production_id))
+    ok = await uow.milk_productions.delete(context.tenant_id, UUID(production_id))
     if not ok:
-        from src.application.errors import NotFound
-
         raise NotFound("Production not found")
     await uow.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

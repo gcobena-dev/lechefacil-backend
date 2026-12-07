@@ -13,9 +13,7 @@ from src.utils.datetime_tz import DEFAULT_TZ, local_date, local_today
 
 def day_end_utc(on_date: date) -> datetime:
     """First instant after `on_date` in Ecuador, in UTC."""
-    return datetime.combine(on_date + timedelta(days=1), time(0), tzinfo=DEFAULT_TZ).astimezone(
-        UTC
-    )
+    return datetime.combine(on_date + timedelta(days=1), time(0), tzinfo=DEFAULT_TZ).astimezone(UTC)
 
 
 def day_start_utc(on_date: date) -> datetime:

@@ -179,7 +179,11 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
     ) -> MilkProduction | None:
         stmt = (
             update(MilkProductionORM)
-            .where(MilkProductionORM.tenant_id == tenant_id, MilkProductionORM.id == production_id)
+            .where(
+                MilkProductionORM.tenant_id == tenant_id,
+                MilkProductionORM.id == production_id,
+                MilkProductionORM.deleted_at.is_(None),
+            )
             .values(**data)
             .returning(MilkProductionORM)
         )
@@ -192,7 +196,11 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
 
         stmt = (
             update(MilkProductionORM)
-            .where(MilkProductionORM.tenant_id == tenant_id, MilkProductionORM.id == production_id)
+            .where(
+                MilkProductionORM.tenant_id == tenant_id,
+                MilkProductionORM.id == production_id,
+                MilkProductionORM.deleted_at.is_(None),
+            )
             .values(deleted_at=func.now())
         )
         result = await self.session.execute(stmt)

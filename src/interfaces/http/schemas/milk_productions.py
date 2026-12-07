@@ -18,8 +18,8 @@ class MilkProductionCreate(BaseModel):
     # Required association to animal
     animal_id: UUID
     input_unit: str = Field(pattern="^(kg|lb|l)$")
-    input_quantity: Decimal
-    density: Decimal | None = None
+    input_quantity: Decimal = Field(gt=0)
+    density: Decimal | None = Field(default=None, gt=0)
     buyer_id: UUID | None = None
     notes: str | None = None
     # Device-generated id. Re-sending it returns the record created the first
@@ -35,9 +35,9 @@ class MilkProductionUpdate(BaseModel):
     date_time: datetime | None = None
     animal_id: UUID | None = None
     buyer_id: UUID | None = None
-    input_unit: str | None = None
-    input_quantity: Decimal | None = None
-    density: Decimal | None = None
+    input_unit: str | None = Field(default=None, pattern="^(kg|lb|l)$")
+    input_quantity: Decimal | None = Field(default=None, gt=0)
+    density: Decimal | None = Field(default=None, gt=0)
     notes: str | None = None
 
 
@@ -65,7 +65,7 @@ class MilkProductionResponse(BaseModel):
 
 class MilkProductionBulkItem(BaseModel):
     animal_id: UUID
-    input_quantity: Decimal
+    input_quantity: Decimal = Field(gt=0)
     client_request_id: UUID | None = None
 
 
@@ -75,7 +75,7 @@ class MilkProductionsBulkCreate(BaseModel):
     shift: Literal["AM", "PM"] | None = "AM"
     date_time: datetime | None = None
     input_unit: str | None = Field(default=None, pattern="^(kg|lb|l)$")
-    density: Decimal | None = None
+    density: Decimal | None = Field(default=None, gt=0)
     buyer_id: UUID | None = None
     notes: str | None = None
     # Items with only animal and quantity
