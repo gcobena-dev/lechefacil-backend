@@ -151,13 +151,32 @@ class SemenInventorySQLAlchemyRepository:
         tenant_id: UUID,
         in_stock_only: bool = True,
     ) -> int:
+        """Distinct breeds of the semen in stock.
+
+        The breed is the sire's `breed_id`, or, for a sire linked to a herd
+        bull, that animal's breed (id, else its breed name). Sires without
+        any breed are not counted.
+        """
+        from sqlalchemy import String, cast, literal
+
+        from src.infrastructure.db.orm.animal import AnimalORM
+
+        breed_key = func.coalesce(
+            cast(SireCatalogORM.breed_id, String),
+            cast(AnimalORM.breed_id, String),
+            literal("name:") + func.lower(func.trim(AnimalORM.breed)),
+        )
         stmt = (
-            select(func.count(func.distinct(SireCatalogORM.breed_id)))
+            select(func.count(func.distinct(breed_key)))
             .select_from(SemenInventoryORM)
             .join(SireCatalogORM, SireCatalogORM.id == SemenInventoryORM.sire_catalog_id)
+            .outerjoin(
+                AnimalORM,
+                (AnimalORM.id == SireCatalogORM.animal_id)
+                & (AnimalORM.tenant_id == SireCatalogORM.tenant_id),
+            )
             .where(SemenInventoryORM.tenant_id == tenant_id)
             .where(SemenInventoryORM.deleted_at.is_(None))
-            .where(SireCatalogORM.breed_id.is_not(None))
         )
         if in_stock_only:
             stmt = stmt.where(SemenInventoryORM.current_quantity > 0)
