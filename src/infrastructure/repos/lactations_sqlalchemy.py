@@ -4,8 +4,9 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from src.application.interfaces.repositories.lactations import LactationsRepository
 from src.domain.models.lactation import Lactation
@@ -114,14 +115,24 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
 
         raise ValueError(f"Lactation {lactation.id} not found")
 
+    async def delete(self, lactation: Lactation) -> None:
+        await self.session.execute(
+            delete(LactationORM)
+            .where(LactationORM.tenant_id == lactation.tenant_id)
+            .where(LactationORM.id == lactation.id)
+        )
+        await self.session.flush()
+
     async def metrics_for_lactations(
         self, tenant_id: UUID, lactation_ids: list[UUID]
     ) -> dict[UUID, dict]:
         """Volume, money and record count for each lactation, in one query.
 
         A production belongs to a lactation either explicitly (`lactation_id`)
-        or, for records predating that column, by falling inside the lactation's
-        date range for the same animal. It runs as one join for every lactation
+        or, only when it has no `lactation_id`, by falling inside the
+        lactation's date range for the same animal. The range is half-open at
+        the end when the next lactation starts that same day (calving), so a
+        record is never counted in two lactations. It runs as one join for every lactation
         of the animal, where the per-lactation query it replaced also reloaded
         the lactation each time.
 
@@ -133,12 +144,9 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
             return {}
 
         belongs = (MilkProductionORM.lactation_id == LactationORM.id) | (
-            (MilkProductionORM.animal_id == LactationORM.animal_id)
-            & (MilkProductionORM.date >= LactationORM.start_date)
-            & (
-                (LactationORM.end_date.is_(None))
-                | (MilkProductionORM.date <= LactationORM.end_date)
-            )
+            MilkProductionORM.lactation_id.is_(None)
+            & (MilkProductionORM.animal_id == LactationORM.animal_id)
+            & date_in_lactation_clause(MilkProductionORM.date, LactationORM)
         )
 
         stmt = (
@@ -218,10 +226,11 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
     async def find_by_date(
         self, tenant_id: UUID, animal_id: UUID, target_date: date
     ) -> Lactation | None:
-        """Find a lactation that includes the given date.
+        """The lactation a production of `target_date` belongs to.
 
-        A date is included if:
-        - start_date <= target_date AND (end_date is NULL OR end_date >= target_date)
+        The latest lactation started on or before the date that had not ended
+        before it. On a calving day the previous lactation ends and the new one
+        starts: the new one wins (it used to raise MultipleResultsFound).
         """
         stmt = (
             select(LactationORM)
@@ -234,7 +243,31 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
                     LactationORM.end_date >= target_date,
                 )
             )
+            .order_by(LactationORM.start_date.desc(), LactationORM.number.desc())
+            .limit(1)
         )
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
+
+
+def date_in_lactation_clause(day_column, lactation):
+    """SQL: `day_column` falls in `lactation` by dates.
+
+    [start_date, end_date], except that the end day is left out when another
+    lactation of the same animal starts that day (the calving that closed it).
+    """
+    nxt = aliased(LactationORM)
+    next_starts_on_end = exists(
+        select(nxt.id).where(
+            nxt.tenant_id == lactation.tenant_id,
+            nxt.animal_id == lactation.animal_id,
+            nxt.id != lactation.id,
+            nxt.start_date == lactation.end_date,
+        )
+    )
+    return (day_column >= lactation.start_date) & (
+        lactation.end_date.is_(None)
+        | (day_column < lactation.end_date)
+        | ((day_column == lactation.end_date) & ~next_starts_on_end)
+    )
