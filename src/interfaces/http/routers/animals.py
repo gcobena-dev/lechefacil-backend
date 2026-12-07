@@ -658,20 +658,15 @@ async def animal_value_for_date(
             currency = deliveries[0].currency
     if price is None:
         # Fallback to configured daily price (prefer default buyer if configured)
-        source = "price_daily"
+        from src.application.services.milk_pricing import resolve_milk_price
+
         cfg = await uow.tenant_config.get(context.tenant_id)
-        buyer_id = cfg.default_buyer_id if cfg else None
-        mp = await uow.milk_prices.get_for_date(context.tenant_id, the_date, buyer_id)
-        if mp is None:
-            mp = await uow.milk_prices.get_for_date(context.tenant_id, the_date, None)
-        if mp is not None:
-            price = mp.price_per_l
-            currency = mp.currency
-        else:
-            source = "tenant_default"
-            if cfg and cfg.default_price_per_l is not None:
-                price = cfg.default_price_per_l
-                currency = cfg.default_currency
+        resolved = await resolve_milk_price(
+            uow, context.tenant_id, the_date, cfg.default_buyer_id if cfg else None, cfg
+        )
+        price = resolved.price_per_l
+        currency = resolved.currency
+        source = "price_daily" if resolved.source in {"buyer", "general"} else "tenant_default"
     if price is None:
         from src.application.errors import ValidationError
 

@@ -54,7 +54,12 @@ async def create_price(
         updated = await uow.milk_prices.update(
             context.tenant_id,
             existing.id,
-            {"price_per_l": payload.price_per_l, "currency": payload.currency},
+            # A deleted price still owns its (date, buyer) key: bring it back.
+            {
+                "price_per_l": payload.price_per_l,
+                "currency": payload.currency,
+                "deleted_at": None,
+            },
         )
         result_price = updated
     else:

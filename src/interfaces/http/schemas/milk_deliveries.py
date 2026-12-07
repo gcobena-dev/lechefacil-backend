@@ -5,12 +5,12 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MilkDeliveryCreate(BaseModel):
     date_time: datetime
-    volume_l: Decimal
+    volume_l: Decimal = Field(gt=0)
     buyer_id: UUID | None = None
     notes: str | None = None
     # Deliveries have no natural key (same buyer, same day, several loads), so
@@ -22,7 +22,7 @@ class MilkDeliveryCreate(BaseModel):
 class MilkDeliveryUpdate(BaseModel):
     version: int
     date_time: datetime | None = None
-    volume_l: Decimal | None = None
+    volume_l: Decimal | None = Field(default=None, gt=0)
     buyer_id: UUID | None = None
     notes: str | None = None
 

@@ -52,15 +52,14 @@ class MilkPricesSQLAlchemyRepository(MilkPricesRepository):
         return self._to_domain(orm)
 
     async def update(self, tenant_id: UUID, price_id: UUID, data: dict) -> MilkPrice | None:
-        stmt = (
-            update(MilkPriceDailyORM)
-            .where(
-                MilkPriceDailyORM.tenant_id == tenant_id,
-                MilkPriceDailyORM.id == price_id,
-            )
-            .values(**data)
-            .returning(MilkPriceDailyORM)
+        stmt = update(MilkPriceDailyORM).where(
+            MilkPriceDailyORM.tenant_id == tenant_id,
+            MilkPriceDailyORM.id == price_id,
         )
+        if "deleted_at" not in data:
+            # Editing a deleted price is a 404; only create may bring one back.
+            stmt = stmt.where(MilkPriceDailyORM.deleted_at.is_(None))
+        stmt = stmt.values(**data).returning(MilkPriceDailyORM)
         try:
             result = await self.session.execute(stmt)
         except IntegrityError as exc:
@@ -76,6 +75,7 @@ class MilkPricesSQLAlchemyRepository(MilkPricesRepository):
             .where(
                 MilkPriceDailyORM.tenant_id == tenant_id,
                 MilkPriceDailyORM.id == price_id,
+                MilkPriceDailyORM.deleted_at.is_(None),
             )
             .values(deleted_at=func.now())
         )
@@ -90,7 +90,7 @@ class MilkPricesSQLAlchemyRepository(MilkPricesRepository):
         date_to: date | None,
         buyer_id: UUID | None,
     ) -> list[MilkPrice]:
-        conds = [MilkPriceDailyORM.tenant_id == tenant_id]
+        conds = [MilkPriceDailyORM.tenant_id == tenant_id, MilkPriceDailyORM.deleted_at.is_(None)]
         if date_from:
             conds.append(MilkPriceDailyORM.date >= date_from)
         if date_to:
@@ -103,27 +103,72 @@ class MilkPricesSQLAlchemyRepository(MilkPricesRepository):
     async def get_for_date(
         self, tenant_id: UUID, the_date: date, buyer_id: UUID | None
     ) -> MilkPrice | None:
+        """The price registered exactly on `the_date` (not deleted)."""
+        return await self._get_exact(tenant_id, the_date, buyer_id, include_deleted=False)
+
+    async def get_existing(
+        self, tenant_id: UUID, the_date: date, buyer_id: UUID | None
+    ) -> MilkPrice | None:
+        """The row holding (date, buyer), deleted or not: it owns the unique key."""
+        return await self._get_exact(tenant_id, the_date, buyer_id, include_deleted=True)
+
+    async def _get_exact(
+        self, tenant_id: UUID, the_date: date, buyer_id: UUID | None, *, include_deleted: bool
+    ) -> MilkPrice | None:
         conds = [
             MilkPriceDailyORM.tenant_id == tenant_id,
             MilkPriceDailyORM.date == the_date,
         ]
+        if not include_deleted:
+            conds.append(MilkPriceDailyORM.deleted_at.is_(None))
         if buyer_id is None:
             conds.append(MilkPriceDailyORM.buyer_id.is_(None))
         else:
             conds.append(MilkPriceDailyORM.buyer_id == buyer_id)
         result = await self.session.execute(select(MilkPriceDailyORM).where(and_(*conds)))
-        orm = result.scalar_one_or_none()
+        orm = result.scalars().first()
         return self._to_domain(orm) if orm else None
 
-    async def get_existing(
-        self, tenant_id: UUID, the_date: date, buyer_id: UUID | None
+    async def get_latest_on_or_before(
+        self,
+        tenant_id: UUID,
+        the_date: date,
+        buyer_id: UUID | None,
+        *,
+        any_buyer: bool = False,
     ) -> MilkPrice | None:
-        return await self.get_for_date(tenant_id, the_date, buyer_id)
+        """Most recent price dated `the_date` or earlier, never a future one.
+
+        `buyer_id=None` means the general price (no buyer) unless `any_buyer`,
+        which takes the latest price of whichever buyer.
+        """
+        conds = [
+            MilkPriceDailyORM.tenant_id == tenant_id,
+            MilkPriceDailyORM.deleted_at.is_(None),
+            MilkPriceDailyORM.date <= the_date,
+        ]
+        if not any_buyer:
+            if buyer_id is None:
+                conds.append(MilkPriceDailyORM.buyer_id.is_(None))
+            else:
+                conds.append(MilkPriceDailyORM.buyer_id == buyer_id)
+        stmt = (
+            select(MilkPriceDailyORM)
+            .where(and_(*conds))
+            .order_by(MilkPriceDailyORM.date.desc(), MilkPriceDailyORM.created_at.desc())
+            .limit(1)
+        )
+        result = await self.session.execute(stmt)
+        orm = result.scalar_one_or_none()
+        return self._to_domain(orm) if orm else None
 
     async def get_most_recent(self, tenant_id: UUID) -> MilkPrice | None:
         stmt = (
             select(MilkPriceDailyORM)
-            .where(MilkPriceDailyORM.tenant_id == tenant_id)
+            .where(
+                MilkPriceDailyORM.tenant_id == tenant_id,
+                MilkPriceDailyORM.deleted_at.is_(None),
+            )
             .order_by(MilkPriceDailyORM.date.desc(), MilkPriceDailyORM.created_at.desc())
             .limit(1)
         )

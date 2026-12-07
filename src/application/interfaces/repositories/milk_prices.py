@@ -25,4 +25,12 @@ class MilkPricesRepository(Protocol):
     async def get_existing(
         self, tenant_id: UUID, the_date: date, buyer_id: UUID | None
     ) -> MilkPrice | None: ...
+    async def get_latest_on_or_before(
+        self,
+        tenant_id: UUID,
+        the_date: date,
+        buyer_id: UUID | None,
+        *,
+        any_buyer: bool = False,
+    ) -> MilkPrice | None: ...
     async def get_most_recent(self, tenant_id: UUID) -> MilkPrice | None: ...

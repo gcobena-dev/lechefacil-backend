@@ -104,7 +104,11 @@ class MilkDeliveriesSQLAlchemyRepository(MilkDeliveriesRepository):
     async def update(self, tenant_id: UUID, delivery_id: UUID, data: dict) -> MilkDelivery | None:
         stmt = (
             update(MilkDeliveryORM)
-            .where(MilkDeliveryORM.tenant_id == tenant_id, MilkDeliveryORM.id == delivery_id)
+            .where(
+                MilkDeliveryORM.tenant_id == tenant_id,
+                MilkDeliveryORM.id == delivery_id,
+                MilkDeliveryORM.deleted_at.is_(None),
+            )
             .values(**data)
             .returning(MilkDeliveryORM)
         )
@@ -115,7 +119,11 @@ class MilkDeliveriesSQLAlchemyRepository(MilkDeliveriesRepository):
     async def delete(self, tenant_id: UUID, delivery_id: UUID) -> bool:
         stmt = (
             update(MilkDeliveryORM)
-            .where(MilkDeliveryORM.tenant_id == tenant_id, MilkDeliveryORM.id == delivery_id)
+            .where(
+                MilkDeliveryORM.tenant_id == tenant_id,
+                MilkDeliveryORM.id == delivery_id,
+                MilkDeliveryORM.deleted_at.is_(None),
+            )
             .values(deleted_at=func.now())
         )
         result = await self.session.execute(stmt)

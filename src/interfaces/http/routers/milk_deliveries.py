@@ -6,10 +6,14 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 
-from src.application.errors import PermissionDenied
+from src.application.errors import NotFound, PermissionDenied, ValidationError
 from src.application.events.dispatcher import dispatch_events
 from src.application.events.models import DeliveryRecordedEvent
 from src.application.patching import resolve_patch
+from src.application.services.milk_pricing import (
+    get_or_create_tenant_config,
+    resolve_milk_price,
+)
 from src.domain.models.milk_delivery import MilkDelivery
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import (
@@ -74,56 +78,25 @@ async def create_delivery(
         if prior is not None:
             response.status_code = status.HTTP_200_OK
             return MilkDeliveryResponse.model_validate(prior)
-    cfg = await uow.tenant_config.get(context.tenant_id)
-    if not cfg:
-        # Get most recent price to populate default config
-        most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-        if most_recent_price:
-            from src.domain.models.tenant_config import TenantConfig
-
-            cfg = TenantConfig(
-                tenant_id=context.tenant_id,
-                default_buyer_id=most_recent_price.buyer_id,
-                default_price_per_l=most_recent_price.price_per_l,
-                default_currency=most_recent_price.currency,
-            )
-            cfg = await uow.tenant_config.upsert(cfg)
-
-    buyer_id = payload.buyer_id or (cfg.default_buyer_id if cfg else None)
+    cfg = await get_or_create_tenant_config(uow, context.tenant_id)
+    buyer_id = payload.buyer_id or cfg.default_buyer_id
     if buyer_id is None:
-        from src.application.errors import ValidationError
-
         raise ValidationError("buyer_id is required (no default buyer configured)")
-    # price resolution: buyer/date, else default(date), else tenant default
+    buyer = await uow.buyers.get(context.tenant_id, buyer_id)
+    if buyer is None:
+        raise NotFound("Buyer not found")
+    if not buyer.is_active:
+        raise ValidationError("El comprador está desactivado")
     dt = payload.date_time
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    # Prevent duplicate delivery for same buyer and local day
-    existing_same_day = await uow.milk_deliveries.list(
-        context.tenant_id, date_from=local_date(dt), date_to=local_date(dt), buyer_id=buyer_id
-    )
-    if existing_same_day:
-        from src.application.errors import ValidationError
-
-        raise ValidationError("Ya registró la entrega de leche para este comprador en esta fecha")
-
-    mp = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), buyer_id)
-    if mp is None:
-        mp = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), None)
-    price = mp.price_per_l if mp else (cfg.default_price_per_l if cfg else None)
-    currency = mp.currency if mp else (cfg.default_currency if cfg else "USD")
-
-    # Final fallback: use most recent price if no other price is found
-    if price is None:
-        most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-        if most_recent_price:
-            price = most_recent_price.price_per_l
-            currency = most_recent_price.currency
-
-    if price is None:
-        from src.application.errors import ValidationError
-
+    # Several loads per buyer and day are allowed: a delivery has no natural
+    # key, `client_request_id` is what keeps an offline retry from doubling it.
+    resolved = await resolve_milk_price(uow, context.tenant_id, local_date(dt), buyer_id, cfg)
+    if resolved.price_per_l is None:
         raise ValidationError("No price configured for this date and no default price set")
+    price = resolved.price_per_l
+    currency = resolved.currency
     amount = _round2(payload.volume_l * price)
     delivery = MilkDelivery.create(
         tenant_id=context.tenant_id,
@@ -135,11 +108,9 @@ async def create_delivery(
         amount=amount,
         notes=payload.notes,
         client_request_id=payload.client_request_id,
+        recorded_by=context.user_id,
     )
     created = await uow.milk_deliveries.add(delivery)
-
-    # Get buyer details for notification
-    await uow.buyers.get(context.tenant_id, buyer_id)
 
     # Emit domain event
     uow.add_event(
@@ -199,48 +170,24 @@ async def update_delivery(
     if {"date_time", "buyer_id", "volume_l"} & updates.keys():
         existing = await uow.milk_deliveries.get(context.tenant_id, _UUID(delivery_id))
         if not existing:
-            from src.application.errors import NotFound
-
             raise NotFound("Delivery not found")
         dt = updates.get("date_time", existing.date_time)
         bid = updates.get("buyer_id", existing.buyer_id)
         vol = updates.get("volume_l", existing.volume_l)
 
-        # Prevent duplicate after update (same buyer and date on a different record)
-        same_day = await uow.milk_deliveries.list(
-            context.tenant_id, date_from=local_date(dt), date_to=local_date(dt), buyer_id=bid
-        )
-        if any(d.id != existing.id for d in same_day):
-            from src.application.errors import ValidationError
-
-            raise ValidationError(
-                "Ya registró la entrega de leche para este comprador en esta fecha"
-            )
-        mp = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), bid)
-        if mp is None:
-            mp = await uow.milk_prices.get_for_date(context.tenant_id, local_date(dt), None)
         cfg = await uow.tenant_config.get(context.tenant_id)
-        price = mp.price_per_l if mp else (cfg.default_price_per_l if cfg else None)
-        currency = mp.currency if mp else (cfg.default_currency if cfg else existing.currency)
-
-        # Final fallback: use most recent price if no other price is found
-        if price is None:
-            most_recent_price = await uow.milk_prices.get_most_recent(context.tenant_id)
-            if most_recent_price:
-                price = most_recent_price.price_per_l
-                currency = most_recent_price.currency
-
-        if price is None:
-            from src.application.errors import ValidationError
-
+        resolved = await resolve_milk_price(
+            uow, context.tenant_id, local_date(dt), bid, cfg, default_currency=existing.currency
+        )
+        if resolved.price_per_l is None:
             raise ValidationError("No price configured for this date and no default price set")
+        price = resolved.price_per_l
+        currency = resolved.currency
         updates["price_snapshot"] = price
         updates["currency"] = currency
         updates["amount"] = _round2(vol * price)
     updated = await uow.milk_deliveries.update(context.tenant_id, _UUID(delivery_id), updates)
     if not updated:
-        from src.application.errors import NotFound
-
         raise NotFound("Delivery not found")
     await uow.commit()
     return MilkDeliveryResponse.model_validate(updated)
@@ -256,8 +203,6 @@ async def delete_delivery(
 
     ok = await uow.milk_deliveries.delete(context.tenant_id, _UUID(delivery_id))
     if not ok:
-        from src.application.errors import NotFound
-
         raise NotFound("Delivery not found")
     await uow.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
