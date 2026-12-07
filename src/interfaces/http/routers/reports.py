@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import asyncio
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -141,6 +140,11 @@ async def get_report_definitions(
                     options=["pdf", "json"],
                     default_value="pdf",
                 ),
+                ReportParameter(name="animal_ids", type="multi_select", required=False),
+                ReportParameter(name="labels", type="multi_select", required=False),
+                ReportParameter(name="breed_ids", type="multi_select", required=False),
+                ReportParameter(name="lot_ids", type="multi_select", required=False),
+                ReportParameter(name="status_ids", type="multi_select", required=False),
             ],
             formats=["pdf", "json"],
         ),
@@ -241,19 +245,21 @@ async def generate_health_report(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReportResponse:
-    """Generate health report (placeholder)"""
+    """Health events of the range by type, active withdrawals, udder and protocols due."""
     if not context.role.can_read():
         raise PermissionDenied("Role not allowed to generate reports")
+    from datetime import timedelta
 
-    # TODO: Implement health report when health system is ready
-    return ReportResponse(
-        report_id="health-placeholder",
-        title="Reporte de Salud",
-        generated_at=datetime.now(UTC).isoformat(),
-        format=request.format,
-        content="Reporte de salud aún no implementado",
-        file_name=f"salud_{request.date_from}_{request.date_to}.{request.format}",
-    )
+    from src.application.errors import ValidationError
+    from src.infrastructure.reports.health_report import generate_health_report
+
+    if request.date_from > request.date_to:
+        raise ValidationError("date_from must be before or equal to date_to")
+    if (request.date_to - request.date_from) > timedelta(days=365):
+        raise ValidationError("Date range cannot exceed 365 days")
+
+    async with uow:
+        return await generate_health_report(report_service, context.tenant_id, request, uow)
 
 
 @router.post("/export-all", response_model=list[ReportResponse])
@@ -281,7 +287,12 @@ async def export_all_reports(
             report_service.generate_financial_report(context.tenant_id, report_request, uow),
             report_service.generate_animals_report(context.tenant_id, report_request, uow),
         ]
+        from src.infrastructure.reports.health_report import generate_health_report
 
-        reports = await asyncio.gather(*tasks)
+        tasks.append(generate_health_report(report_service, context.tenant_id, report_request, uow))
+
+        # One session: run them one after the other (an AsyncSession cannot
+        # serve concurrent queries).
+        reports = [await t for t in tasks]
 
     return reports
