@@ -22,8 +22,20 @@ async def test_health_report_data(tmp_path):
     async with sqlite_session_factory(tmp_path / "rep.db") as factory:
         async with SQLAlchemyUnitOfWork(factory) as uow:
             cow = make_animal(TENANT, "V-1", name="Lola")
-            uow.session.add(cow)
+            deleted = make_animal(TENANT, "V-X")
+            deleted.deleted_at = at(D)
+            uow.session.add_all([cow, deleted])
             await uow.session.flush()
+            # Deleted animal: in neither the list nor the totals.
+            await uow.health_records.add(
+                HealthRecord.create(
+                    tenant_id=TENANT,
+                    animal_id=deleted.id,
+                    event_type="TREATMENT",
+                    occurred_at=at(D - timedelta(days=2)),
+                    cost=Decimal("100"),
+                )
+            )
             for etype, day, cost, wd in [
                 ("TREATMENT", D - timedelta(days=1), "12.5", 5),
                 ("VACCINATION", D - timedelta(days=20), "3", None),
@@ -47,7 +59,8 @@ async def test_health_report_data(tmp_path):
         by_type = {t["event_type"]: (t["count"], t["cost"]) for t in data["by_type"]}
         assert by_type["TREATMENT"] == (1, Decimal("12.5"))
         assert by_type["VACCINATION"] == (1, Decimal("3"))
-        assert data["total_events"] == 2
+        assert data["total_events"] == 2 == len(data["events"])
+        assert data["total_cost"] == Decimal("15.5")
         assert [(w["animal"], w["until"]) for w in data["active_withdrawals"]] == [
             ("V-1 Lola", D + timedelta(days=4))
         ]

@@ -75,6 +75,9 @@ async def build_health_report_data(
         a = animals.get(aid)
         return " ".join(x for x in (a.tag, a.name) if x) if a else "—"
 
+    # Records of deleted animals are left out everywhere (totals and list alike).
+    records = [r for r in records if keep(r.animal_id)]
+
     best_withdrawal: dict[UUID, object] = {}
     for r in withdrawals:
         if active(r.animal_id) and (
@@ -106,7 +109,6 @@ async def build_health_report_data(
                 "notes": r.notes,
             }
             for r in records
-            if keep(r.animal_id)
         ],
         "active_withdrawals": sorted(
             (
