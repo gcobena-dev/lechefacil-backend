@@ -46,6 +46,21 @@ def is_public_path(path: str) -> bool:
     return any(path == p or path.startswith(p.rstrip("/") + "/") for p in PUBLIC_PATHS)
 
 
+def route_exists(app, scope) -> bool:
+    """Whether any route of the app matches the path (any method).
+
+    Unknown paths answer 404 before authentication: a 401 there made the
+    client believe the session had expired and log the user out.
+    """
+    from starlette.routing import Match
+
+    for route in getattr(app, "routes", []):
+        match, _ = route.matches(scope)
+        if match != Match.NONE:
+            return True
+    return False
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, *, settings: Settings) -> None:
         super().__init__(app)
@@ -57,6 +72,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         if is_public_path(request.url.path):
             return await call_next(request)
+        if not route_exists(request.app, request.scope):
+            return JSONResponse(
+                status_code=404, content={"code": "not_found", "message": "Not Found"}
+            )
 
         try:
             authorization = request.headers.get("Authorization")
