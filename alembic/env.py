@@ -44,6 +44,10 @@ if config.config_file_name:
 
 target_metadata = Base.metadata
 
+#: Every table lives in this schema. The first migrations create their tables
+#: without naming it and rely on the search_path, the later ones name it.
+SCHEMA = "lechefacil"
+
 
 def get_url() -> str:
     return get_settings().database_url
@@ -56,19 +60,34 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         include_schemas=True,
-        version_table_schema="lechefacil",
+        version_table_schema=SCHEMA,
     )
 
     with context.begin_transaction():
         context.run_migrations()
 
 
+def _prepare_schema(connection) -> None:
+    """Make the migrations runnable on an empty database.
+
+    Creates the schema when it is missing and puts it first in the search_path
+    of this connection, so the early migrations that create tables without a
+    schema land in it too. On a database that already has the schema (prod) it
+    changes nothing: prod sets the same search_path at the database level.
+    """
+    if connection.dialect.name != "postgresql":
+        return
+    connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+    connection.execute(text(f"SET search_path TO {SCHEMA}, public"))
+
+
 def do_run_migrations(connection) -> None:
+    _prepare_schema(connection)
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
         include_schemas=True,
-        version_table_schema="lechefacil",
+        version_table_schema=SCHEMA,
     )
 
     with context.begin_transaction():
