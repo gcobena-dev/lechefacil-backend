@@ -99,6 +99,8 @@ class AnimalHerdStatus:
     last_service_status: str | None = None
     days_since_service: int | None = None
     pregnant: bool = False
+    #: Calved and not dried off on the day (days_in_milk may still be unknown).
+    in_milk: bool = False
     expected_calving_date: date | None = None
     dry_off_date: date | None = None
     next_heat_date: date | None = None
@@ -186,6 +188,7 @@ def derive_herd_status(
         return result
 
     in_milk = lac_open or (last_lac is None and status_code not in DRY_STATUS_CODES)
+    result.in_milk = in_milk
     if not in_milk:
         result.repro_status = ReproStatus.SECA
         return result

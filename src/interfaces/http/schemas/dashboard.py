@@ -233,3 +233,62 @@ class ReproductionKPIsResponse(BaseModel):
     monthly_trends: list[MonthlyTrend]
     postpartum_alerts: list[PostpartumAlert]
     previous_period: ReproductionPreviousPeriod | None = None
+
+
+# --- "Hoy" (today) ---
+
+TodaySeverity = Literal["info", "warning", "critical"]
+
+
+class TodayItemResponse(BaseModel):
+    animal_id: UUID | None = None
+    tag: str | None = None
+    name: str | None = None
+    detail: str
+    severity: TodaySeverity
+    due_date: date | None = None
+    days: int | None = None
+    insemination_id: UUID | None = None
+    record_id: UUID | None = None
+    protocol_id: UUID | None = None
+    udder_test_id: UUID | None = None
+    lactation_id: UUID | None = None
+    device_id: UUID | None = None
+    shift: str | None = None
+
+
+class TodaySectionResponse(BaseModel):
+    key: str
+    title: str
+    severity: TodaySeverity
+    count: int
+    items: list[TodayItemResponse]
+
+
+class TodayResponse(BaseModel):
+    date: date
+    generated_at: datetime
+    sections: list[TodaySectionResponse]
+
+
+class DailySummarySection(BaseModel):
+    key: str
+    title: str
+    severity: TodaySeverity
+    count: int
+    top: list[TodayItemResponse]
+
+
+class DailySummaryMilk(BaseModel):
+    date: date
+    liters: Decimal
+    discarded_liters: Decimal
+    previous_liters: Decimal
+
+
+class DailySummaryResponse(BaseModel):
+    date: date
+    farm_name: str
+    milk: DailySummaryMilk
+    sections: list[DailySummarySection]
+    text: str

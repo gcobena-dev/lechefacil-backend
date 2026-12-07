@@ -15,8 +15,14 @@ from src.interfaces.http.schemas.dashboard import (
     AlertsResponse,
     DailyKPIsResponse,
     DailyProgressResponse,
+    DailySummaryMilk,
+    DailySummaryResponse,
+    DailySummarySection,
     ReproductionKPIsResponse,
     ReproductiveAnimalsResponse,
+    TodayItemResponse,
+    TodayResponse,
+    TodaySectionResponse,
     TopProducersResponse,
     VetAlertsResponse,
     WorkerProgressResponse,
@@ -24,6 +30,87 @@ from src.interfaces.http.schemas.dashboard import (
 from src.utils.datetime_tz import local_today
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+def _item_response(item) -> TodayItemResponse:
+    return TodayItemResponse(
+        animal_id=item.animal_id,
+        tag=item.tag,
+        name=item.name,
+        detail=item.detail,
+        severity=item.severity,
+        due_date=item.due_date,
+        days=item.days,
+        insemination_id=item.insemination_id,
+        record_id=item.record_id,
+        protocol_id=item.protocol_id,
+        udder_test_id=item.udder_test_id,
+        lactation_id=item.lactation_id,
+        device_id=item.device_id,
+        shift=item.shift,
+    )
+
+
+@router.get("/today", response_model=TodayResponse)
+async def get_today(
+    date_param: date | None = Query(None, alias="date"),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> TodayResponse:
+    """What has to be done on the day, by section (see services/today.py)."""
+    from src.application.services.today import build_today
+
+    on_date = date_param or local_today()
+    result = await build_today(uow, context.tenant_id, on_date)
+    return TodayResponse(
+        date=on_date,
+        generated_at=datetime.now(UTC),
+        sections=[
+            TodaySectionResponse(
+                key=s.key,
+                title=s.title,
+                severity=s.severity,
+                count=s.count,
+                items=[_item_response(i) for i in s.items],
+            )
+            for s in result.sections
+        ],
+    )
+
+
+@router.get("/daily-summary", response_model=DailySummaryResponse)
+async def get_daily_summary(
+    date_param: date | None = Query(None, alias="date"),
+    top: int = Query(5, ge=0, le=50, description="Items per section in `top`"),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> DailySummaryResponse:
+    """The day's sections in short plus a WhatsApp-ready text (Spanish)."""
+    from src.application.services.daily_summary import build_daily_summary
+
+    on_date = date_param or local_today()
+    summary = await build_daily_summary(uow, context.tenant_id, on_date)
+    return DailySummaryResponse(
+        date=on_date,
+        farm_name=summary.farm_name,
+        milk=DailySummaryMilk(
+            date=summary.milk.day,
+            liters=summary.milk.liters.quantize(Decimal("0.01")),
+            discarded_liters=summary.milk.discarded.quantize(Decimal("0.01")),
+            previous_liters=summary.milk.previous_liters.quantize(Decimal("0.01")),
+        ),
+        sections=[
+            DailySummarySection(
+                key=s.key,
+                title=s.title,
+                severity=s.severity,
+                count=s.count,
+                top=[_item_response(i) for i in s.items[:top]],
+            )
+            for s in summary.sections
+        ],
+        text=summary.text,
+    )
 
 
 @router.get("/daily-kpis", response_model=DailyKPIsResponse)
