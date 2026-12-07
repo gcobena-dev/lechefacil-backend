@@ -46,6 +46,9 @@ class DashboardAlert(BaseModel):
     priority: Literal["high", "medium", "low"]
     animal_id: UUID | None = None
     created_at: datetime
+    # Additive: milk_withdrawal | treatment | vaccination, and its end/due date.
+    kind: str | None = None
+    until: date | None = None
 
 
 class AlertsResponse(BaseModel):
@@ -97,6 +100,9 @@ class VetUrgentAlert(BaseModel):
     message: str
     details: str
     priority: Literal["high", "medium", "low"]
+    # Additive: withdrawal/treatment end or vaccination due date; source record.
+    until: date | None = None
+    record_id: UUID | None = None
 
 
 class VetAlertsResponse(BaseModel):

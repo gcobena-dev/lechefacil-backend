@@ -161,12 +161,12 @@ class HealthRecordsSQLAlchemyRepository:
             orm.deleted_at = record.deleted_at
 
     async def get_upcoming_vaccinations(
-        self, tenant_id: UUID, days_ahead: int = 7
+        self, tenant_id: UUID, days_ahead: int = 7, on_date: date | None = None
     ) -> list[HealthRecord]:
-        """Get vaccinations with next_dose_date in the next N days"""
+        """Vaccinations whose next dose falls in `on_date`..`on_date + days_ahead`."""
         from datetime import timedelta
 
-        today = local_today()
+        today = on_date or local_today()
         future_date = today + timedelta(days=days_ahead)
 
         stmt = (

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -378,67 +379,73 @@ async def get_daily_progress(
 @router.get("/alerts", response_model=AlertsResponse)
 async def get_alerts(
     priority: Literal["all", "high", "medium", "low"] = Query(default="all"),
+    date_param: date = Query(alias="date", default_factory=lambda: local_today()),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AlertsResponse:
-    # TODO: Implement alerts system with dedicated table
-    # For now, return mock alerts
+    """Live health alerts: milk withdrawals, ongoing treatments, due vaccinations."""
+    from src.application.services.health_alerts import collect_health_alerts
     from src.interfaces.http.schemas.dashboard import DashboardAlert
 
-    mock_alerts = [
+    now = datetime.now(UTC)
+    alerts = [
         DashboardAlert(
-            id="1",
+            id=a.id,
             type="health",
-            message="Bonita - Retiro de leche hasta 15/09",
-            priority="high",
-            animal_id=None,  # Would need to lookup animal by name
-            created_at=datetime.now(UTC),
+            message=a.message,
+            priority=a.priority,
+            animal_id=a.animal.id,
+            created_at=a.record.created_at or now,
+            kind=a.kind,
+            until=a.until,
         )
+        for a in await collect_health_alerts(uow, context.tenant_id, date_param)
     ]
-
     if priority != "all":
-        mock_alerts = [alert for alert in mock_alerts if alert.priority == priority]
-
-    return AlertsResponse(alerts=mock_alerts)
+        alerts = [alert for alert in alerts if alert.priority == priority]
+    return AlertsResponse(alerts=alerts)
 
 
 @router.get("/worker-progress", response_model=WorkerProgressResponse)
 async def get_worker_progress(
-    user_id: str,
+    user_id: UUID | None = Query(default=None),
     date_param: date = Query(alias="date", default_factory=lambda: local_today()),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> WorkerProgressResponse:
-    # Get productions by this worker for the day
-    # TODO: Add worker tracking to productions
+    """Milk recorded by one user on a day (by default, the caller).
+
+    Workers only see their own progress; admins and managers may ask for anyone.
+    """
+    from src.application.errors import PermissionDenied
+    from src.application.services.milk_productions import shift_datetime
+    from src.domain.value_objects.role import Role
+    from src.interfaces.http.schemas.dashboard import WorkerProgress
+    from src.utils.datetime_tz import DEFAULT_TZ
+
+    target = user_id or context.user_id
+    if target != context.user_id and context.role not in (Role.ADMIN, Role.MANAGER):
+        raise PermissionDenied("Only admins and managers can see other users' progress")
+
     productions = await uow.milk_productions.list(
         context.tenant_id,
         date_from=date_param,
         date_to=date_param,
         animal_id=None,
+        recorded_by=target,
     )
-
-    # Calculate worker stats
-    animals_milked = len(set(p.animal_id for p in productions if p.animal_id))
+    animals_milked = len({p.animal_id for p in productions if p.animal_id})
     total_animals_assigned = await uow.animals.count(context.tenant_id, is_active=True)
-    liters_recorded = sum(p.volume_l for p in productions)
+    liters_recorded = sum((p.volume_l for p in productions), Decimal("0"))
 
-    current_time = datetime.now(UTC)
-    current_shift = "AM" if current_time.hour < 12 else "PM"
-    shift_start = datetime.combine(
-        date_param, datetime.min.time().replace(hour=6 if current_shift == "AM" else 18)
-    ).replace(tzinfo=UTC)
-
-    from src.interfaces.http.schemas.dashboard import WorkerProgress
-
+    current_shift = "AM" if datetime.now(DEFAULT_TZ).hour < 12 else "PM"
     today_progress = WorkerProgress(
         animals_milked=animals_milked,
         total_animals_assigned=total_animals_assigned,
         liters_recorded=liters_recorded,
         current_shift=current_shift,
-        shift_start_time=shift_start,
+        shift_start_time=shift_datetime(date_param, current_shift),
     )
-
     return WorkerProgressResponse(today_progress=today_progress)
 
 
@@ -448,31 +455,35 @@ async def get_vet_alerts(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> VetAlertsResponse:
-    # TODO: Implement health tracking system
+    """Live health summary and per-animal alerts for the veterinarian."""
+    from src.application.services.health_alerts import collect_health_alerts
     from src.interfaces.http.schemas.dashboard import VetHealthSummary, VetUrgentAlert
 
-    # Mock data for now
-    health_summary = VetHealthSummary(
-        animals_in_treatment=3,
-        active_milk_withdrawals=1,
-        upcoming_vaccinations=5,
-    )
+    alerts = await collect_health_alerts(uow, context.tenant_id, date_param)
 
-    urgent_alerts = [
-        VetUrgentAlert(
-            animal_id=context.tenant_id,  # Mock UUID
-            animal_name="Bonita",
-            animal_tag="A002",
-            alert_type="milk_withdrawal",
-            message="Retiro de leche",
-            details="Hasta 15/09 - Tratamiento antibiótico",
-            priority="high",
-        )
-    ]
+    def animals_of(kind: str) -> int:
+        return len({a.animal.id for a in alerts if a.kind == kind})
 
     return VetAlertsResponse(
-        health_summary=health_summary,
-        urgent_alerts=urgent_alerts,
+        health_summary=VetHealthSummary(
+            animals_in_treatment=animals_of("treatment"),
+            active_milk_withdrawals=animals_of("milk_withdrawal"),
+            upcoming_vaccinations=animals_of("vaccination"),
+        ),
+        urgent_alerts=[
+            VetUrgentAlert(
+                animal_id=a.animal.id,
+                animal_name=a.animal.name or a.animal.tag,
+                animal_tag=a.animal.tag,
+                alert_type=a.kind,
+                message=a.title,
+                details=a.details,
+                priority=a.priority,
+                until=a.until,
+                record_id=a.record.id,
+            )
+            for a in alerts
+        ],
     )
 
 
@@ -579,8 +590,9 @@ async def get_admin_overview(
 
     # 3) Pending alerts and upcoming tasks (real data from health records)
     # Pending alerts: count of active milk withdrawals
-    active_withdrawals = await uow.health_records.get_active_withdrawals(context.tenant_id)
-    pending_alerts = len(active_withdrawals)
+    # (animals, not records: two treatments of one cow are one alert)
+    withdrawals = await uow.health_records.withdrawals_by_animal(context.tenant_id)
+    pending_alerts = len(withdrawals)
 
     # Upcoming tasks: vaccinations due in the next 7 days
     upcoming_vaccinations = await uow.health_records.get_upcoming_vaccinations(

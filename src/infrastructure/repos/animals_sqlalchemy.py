@@ -155,6 +155,19 @@ class AnimalsSQLAlchemyRepository(AnimalRepository):
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
 
+    async def get_many(self, tenant_id: UUID, animal_ids) -> dict[UUID, Animal]:
+        """Not-deleted animals by id."""
+        ids = list(set(animal_ids))
+        if not ids:
+            return {}
+        result = await self.session.execute(
+            select(AnimalORM)
+            .where(AnimalORM.tenant_id == tenant_id)
+            .where(AnimalORM.id.in_(ids))
+            .where(AnimalORM.deleted_at.is_(None))
+        )
+        return {orm.id: self._to_domain(orm) for orm in result.scalars().all()}
+
     async def list(
         self,
         tenant_id: UUID,

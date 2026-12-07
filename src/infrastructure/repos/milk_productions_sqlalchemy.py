@@ -106,6 +106,7 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
         order: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
+        recorded_by: UUID | None = None,
     ) -> list[MilkProduction]:
         from sqlalchemy import asc, desc
 
@@ -118,6 +119,8 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
             conds.append(MilkProductionORM.date <= date_to)
         if animal_id is not None:
             conds.append(MilkProductionORM.animal_id == animal_id)
+        if recorded_by is not None:
+            conds.append(MilkProductionORM.recorded_by == recorded_by)
         stmt = select(MilkProductionORM).where(and_(*conds))
         # Determine ordering
         ob = (order_by or "recent").lower()

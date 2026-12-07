@@ -11,6 +11,8 @@ class AnimalRepository(Protocol):
 
     async def get(self, tenant_id: UUID, animal_id: UUID) -> Animal | None: ...
 
+    async def get_many(self, tenant_id: UUID, animal_ids) -> dict[UUID, Animal]: ...
+
     async def list(
         self,
         tenant_id: UUID,

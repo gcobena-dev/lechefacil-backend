@@ -24,6 +24,7 @@ class MilkProductionsRepository(Protocol):
         order: str | None = None,  # 'asc' | 'desc'
         limit: int | None = None,
         offset: int | None = None,
+        recorded_by: UUID | None = None,
     ) -> list[MilkProduction]: ...
     async def count(
         self,
