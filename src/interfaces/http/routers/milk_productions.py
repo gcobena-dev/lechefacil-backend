@@ -305,7 +305,6 @@ async def create_productions_bulk(
 
     results: list[MilkProductionResponse] = []
     conflicts: list[dict] = []
-    invalid: list[dict] = []
     skipped: list[MilkProductionSkipped] = []
     skip_conflicts = payload.on_conflict == "skip"
     for item in payload.items:
@@ -328,12 +327,23 @@ async def create_productions_bulk(
                 )
                 continue
 
-        # The animal must be of this farm, female and active. The whole batch
-        # is rejected with the list of offending animals, like conflicts are.
+        # The animal must be of this farm, female and active. An invalid animal
+        # is reported in `skipped` and the rest of the batch is still created:
+        # an offline outbox replaying a batch must not get stuck forever on a
+        # cow that was sold or deleted after the milking was written down.
         try:
             await ensure_milkable_animal(uow, context.tenant_id, item.animal_id)
         except (NotFound, ValidationError) as exc:
-            invalid.append({"animal_id": str(item.animal_id), "message": exc.message})
+            skipped.append(
+                MilkProductionSkipped(
+                    animal_id=item.animal_id,
+                    date=day_shared,
+                    shift=shift_val,
+                    input_quantity=item.input_quantity,
+                    reason="invalid_animal",
+                    message=exc.message,
+                )
+            )
             continue
 
         vol_l, _ = to_liters(unit_shared, item.input_quantity, density_shared)
@@ -383,11 +393,6 @@ async def create_productions_bulk(
         )
         created = await uow.milk_productions.add(mp)
         results.append(MilkProductionResponse.model_validate(created))
-    if invalid:
-        raise ValidationError(
-            "Algunos animales no pueden registrar leche (no existen, son machos o están de baja)",
-            details={"invalid_animals": invalid},
-        )
     # If there were conflicts, abort with detailed validation error
     if conflicts:
         raise ValidationError(

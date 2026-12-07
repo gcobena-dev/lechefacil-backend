@@ -99,7 +99,10 @@ class MilkProductionSkipped(BaseModel):
     input_quantity: Decimal
     # already_applied: same client_request_id, i.e. our own earlier attempt landed.
     # duplicate: a different record already covers this animal/day/shift.
-    reason: Literal["already_applied", "duplicate"]
+    # invalid_animal: the animal does not exist, is a male or is no longer active
+    # (`message` says which); the other rows of the batch are still created.
+    reason: Literal["already_applied", "duplicate", "invalid_animal"]
+    message: str | None = None
     existing_date_time: datetime | None = None
     existing_volume_l: Decimal | None = None
 
