@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+HealthEventTypeLiteral = Literal["VACCINATION", "TREATMENT", "VET_OBSERVATION", "EMERGENCY"]
 
 
 class HealthRecordCreate(BaseModel):
@@ -17,7 +20,7 @@ class HealthRecordCreate(BaseModel):
     - EMERGENCY: { veterinarian?, cost?, notes? }
     """
 
-    event_type: str = Field(
+    event_type: HealthEventTypeLiteral = Field(
         ...,
         description="Event type: VACCINATION, TREATMENT, VET_OBSERVATION, EMERGENCY",
     )
@@ -25,7 +28,7 @@ class HealthRecordCreate(BaseModel):
 
     # Common fields
     veterinarian: str | None = None
-    cost: Decimal | None = None
+    cost: Decimal | None = Field(default=None, ge=0)
     notes: str | None = None
 
     # Vaccination fields
@@ -34,15 +37,10 @@ class HealthRecordCreate(BaseModel):
 
     # Treatment fields
     medication: str | None = None
-    duration_days: int | None = None
-    withdrawal_days: int | None = None
-
-    @field_validator("event_type")
-    def validate_type(cls, v):
-        valid_types = {"VACCINATION", "TREATMENT", "VET_OBSERVATION", "EMERGENCY"}
-        if v not in valid_types:
-            raise ValueError(f"Invalid event type. Must be one of: {', '.join(valid_types)}")
-        return v
+    duration_days: int | None = Field(default=None, ge=0)
+    # Days the milk must be discarded. Any event type may carry one; the
+    # withdrawal ends on event day (+ duration_days) + withdrawal_days.
+    withdrawal_days: int | None = Field(default=None, ge=0)
 
     @field_validator("occurred_at")
     def ensure_aware_utc(cls, v: datetime) -> datetime:
@@ -57,13 +55,13 @@ class HealthRecordUpdate(BaseModel):
 
     occurred_at: datetime | None = None
     veterinarian: str | None = None
-    cost: Decimal | None = None
+    cost: Decimal | None = Field(default=None, ge=0)
     notes: str | None = None
     vaccine_name: str | None = None
     next_dose_date: date | None = None
     medication: str | None = None
-    duration_days: int | None = None
-    withdrawal_days: int | None = None
+    duration_days: int | None = Field(default=None, ge=0)
+    withdrawal_days: int | None = Field(default=None, ge=0)
 
     @field_validator("occurred_at")
     def ensure_aware_utc(cls, v: datetime | None) -> datetime | None:
@@ -100,6 +98,7 @@ class HealthRecordResponse(BaseModel):
     withdrawal_until: date | None
 
     # Audit
+    recorded_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
     version: int
@@ -107,6 +106,27 @@ class HealthRecordResponse(BaseModel):
 
 class HealthRecordListResponse(BaseModel):
     items: list[HealthRecordResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class HealthRecordAnimal(BaseModel):
+    id: UUID
+    tag: str
+    name: str | None = None
+
+
+class HerdHealthRecordResponse(HealthRecordResponse):
+    """A record of the herd-wide list, with its animal and live withdrawal flag."""
+
+    animal: HealthRecordAnimal | None = None
+    #: Whether this record keeps the animal in milk withdrawal today.
+    in_withdrawal: bool = False
+
+
+class HerdHealthRecordListResponse(BaseModel):
+    items: list[HerdHealthRecordResponse]
     total: int
     limit: int
     offset: int

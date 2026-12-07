@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,9 @@ from src.application.errors import ConflictError, InfrastructureError
 from src.application.interfaces.repositories.animals import AnimalRepository
 from src.domain.models.animal import Animal
 from src.infrastructure.db.orm.animal import AnimalORM
+from src.infrastructure.db.orm.health_record import HealthRecordORM
+from src.infrastructure.repos.health_records_sqlalchemy import active_withdrawal_clause
+from src.utils.datetime_tz import local_today
 
 
 def _dialect_name(session: AsyncSession) -> str:
@@ -53,7 +56,16 @@ def _apply_animal_filters(
     if sexes:
         stmt = stmt.where(func.upper(AnimalORM.sex).in_([s.upper() for s in sexes]))
     if in_milk_withdrawal is not None:
-        stmt = stmt.where(AnimalORM.in_milk_withdrawal.is_(in_milk_withdrawal))
+        # Live: the animal has a health record whose withdrawal covers today.
+        # `animals.in_milk_withdrawal` is a stale column no longer written.
+        in_withdrawal = exists(
+            select(HealthRecordORM.id).where(
+                HealthRecordORM.tenant_id == AnimalORM.tenant_id,
+                HealthRecordORM.animal_id == AnimalORM.id,
+                active_withdrawal_clause(local_today()),
+            )
+        )
+        stmt = stmt.where(in_withdrawal if in_milk_withdrawal else ~in_withdrawal)
     if labels:
         if dialect_name == "postgresql":
             # Postgres array overlap: animal has at least one of the labels.

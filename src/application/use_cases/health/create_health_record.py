@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from src.application.errors import NotFound
 from src.application.interfaces.unit_of_work import UnitOfWork
-from src.domain.models.health_record import HealthRecord
-from src.utils.datetime_tz import local_date
+from src.domain.models.health_record import HealthRecord, compute_withdrawal_until
 
 
 @dataclass
@@ -23,12 +23,12 @@ class CreateHealthRecordInput:
     medication: str | None = None
     duration_days: int | None = None
     withdrawal_days: int | None = None
+    recorded_by: UUID | None = None
 
 
 @dataclass
 class CreateHealthRecordOutput:
     health_record: HealthRecord
-    animal_updated: bool = False  # True if withdrawal was set
 
 
 async def execute(
@@ -36,15 +36,16 @@ async def execute(
     tenant_id: UUID,
     payload: CreateHealthRecordInput,
 ) -> CreateHealthRecordOutput:
-    """Create a health record and update animal withdrawal if needed."""
+    """Create a health record.
 
-    # Calculate withdrawal_until if it's a treatment with withdrawal
-    withdrawal_until = None
-    if payload.event_type == "TREATMENT" and payload.withdrawal_days and payload.duration_days:
-        end_treatment = local_date(payload.occurred_at) + timedelta(days=payload.duration_days)
-        withdrawal_until = end_treatment + timedelta(days=payload.withdrawal_days)
+    The milk withdrawal is not copied onto the animal: `withdrawal_until` is
+    derived from this record's own fields and whether an animal is in
+    withdrawal is computed live from its records whenever it is asked.
+    """
+    animal = await uow.animals.get(tenant_id, payload.animal_id)
+    if not animal:
+        raise NotFound(f"Animal {payload.animal_id} not found")
 
-    # Create health record
     record = HealthRecord.create(
         tenant_id=tenant_id,
         animal_id=payload.animal_id,
@@ -58,23 +59,11 @@ async def execute(
         medication=payload.medication,
         duration_days=payload.duration_days,
         withdrawal_days=payload.withdrawal_days,
-        withdrawal_until=withdrawal_until,
+        withdrawal_until=compute_withdrawal_until(
+            payload.occurred_at, payload.duration_days, payload.withdrawal_days
+        ),
+        recorded_by=payload.recorded_by,
     )
 
-    await uow.health_records.add(record)
-
-    # Update animal if withdrawal period
-    animal_updated = False
-    if withdrawal_until:
-        animal = await uow.animals.get(tenant_id, payload.animal_id)
-        if animal:
-            animal.in_milk_withdrawal = True
-            animal.withdrawal_until = withdrawal_until
-            animal.bump_version()
-            await uow.animals.update(animal)
-            animal_updated = True
-
-    return CreateHealthRecordOutput(
-        health_record=record,
-        animal_updated=animal_updated,
-    )
+    created = await uow.health_records.add(record)
+    return CreateHealthRecordOutput(health_record=created)

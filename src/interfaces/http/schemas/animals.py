@@ -157,6 +157,10 @@ class AnimalResponse(BaseModel):
     disposition_at: datetime | None = None
     disposition_reason: str | None = None
 
+    # Milk withdrawal, computed live from the health records (today, Ecuador).
+    in_milk_withdrawal: bool = False
+    withdrawal_until: date | None = None
+
     created_at: datetime
     updated_at: datetime
     version: int

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from uuid import UUID, uuid4
+
+from src.utils.datetime_tz import local_date
 
 
 class HealthEventType(str, Enum):
@@ -12,6 +14,34 @@ class HealthEventType(str, Enum):
     TREATMENT = "TREATMENT"
     VET_OBSERVATION = "VET_OBSERVATION"
     EMERGENCY = "EMERGENCY"
+
+
+def compute_withdrawal_until(
+    occurred_at: datetime,
+    duration_days: int | None,
+    withdrawal_days: int | None,
+) -> date | None:
+    """Last day the milk of the treated animal must be discarded.
+
+    The withdrawal runs from the event day (Ecuador), plus the treatment length
+    when there is one, plus the withdrawal period. A record without withdrawal
+    days (or with 0) carries no withdrawal at all.
+    """
+    if not withdrawal_days or withdrawal_days <= 0:
+        return None
+    start = local_date(occurred_at)
+    return start + timedelta(days=(duration_days or 0) + withdrawal_days)
+
+
+def is_in_withdrawal(
+    on_date: date,
+    occurred_at: datetime,
+    withdrawal_until: date | None,
+) -> bool:
+    """Whether a record keeps its animal in milk withdrawal on `on_date`."""
+    if withdrawal_until is None:
+        return False
+    return local_date(occurred_at) <= on_date <= withdrawal_until
 
 
 @dataclass(slots=True)
@@ -39,6 +69,7 @@ class HealthRecord:
 
     # Audit fields
     # Note: Attachments are stored in the 'attachments' table with owner_type='HEALTH_EVENT'
+    recorded_by: UUID | None = None
     deleted_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -60,6 +91,7 @@ class HealthRecord:
         duration_days: int | None = None,
         withdrawal_days: int | None = None,
         withdrawal_until: date | None = None,
+        recorded_by: UUID | None = None,
     ) -> HealthRecord:
         now = datetime.now(UTC)
 
@@ -84,9 +116,16 @@ class HealthRecord:
             duration_days=duration_days,
             withdrawal_days=withdrawal_days,
             withdrawal_until=withdrawal_until,
+            recorded_by=recorded_by,
             created_at=now,
             updated_at=now,
             version=1,
+        )
+
+    def recompute_withdrawal(self) -> None:
+        """Derive `withdrawal_until` from this record's own fields."""
+        self.withdrawal_until = compute_withdrawal_until(
+            self.occurred_at, self.duration_days, self.withdrawal_days
         )
 
     def bump_version(self) -> None:

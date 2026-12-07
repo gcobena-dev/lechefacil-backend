@@ -33,9 +33,8 @@ class Animal:
     disposition_at: datetime | None = None
     disposition_reason: str | None = None
 
-    # Health/withdrawal fields
-    in_milk_withdrawal: bool = False
-    withdrawal_until: date | None = None
+    # Milk withdrawal is not stored here: it is computed live from the
+    # health records (see HealthRecordsSQLAlchemyRepository.withdrawals_by_animal).
 
     deleted_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))

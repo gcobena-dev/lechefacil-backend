@@ -93,7 +93,8 @@ class AnimalORM(Base):
     disposition_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     disposition_reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
-    # Health/withdrawal fields
+    # Legacy columns, no longer written nor read: milk withdrawal is computed
+    # live from health_records. Kept so the migration stays additive.
     in_milk_withdrawal: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )

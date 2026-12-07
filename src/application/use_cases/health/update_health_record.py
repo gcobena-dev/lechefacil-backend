@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from src.application.errors import NotFound
 from src.application.interfaces.unit_of_work import UnitOfWork
 from src.application.patching import resolve_patch
 from src.domain.models.health_record import HealthRecord
-from src.utils.datetime_tz import local_date
 
 #: Columns that may be blanked out. `occurred_at` is NOT NULL, so it is absent.
 CLEARABLE_FIELDS = frozenset(
@@ -30,6 +30,7 @@ PATCHABLE_FIELDS = ("occurred_at", *sorted(CLEARABLE_FIELDS))
 @dataclass
 class UpdateHealthRecordInput:
     record_id: UUID
+    animal_id: UUID | None = None
     occurred_at: datetime | None = None
     veterinarian: str | None = None
     cost: Decimal | None = None
@@ -52,8 +53,8 @@ async def execute(
     """Update a health record."""
 
     record = await uow.health_records.get(tenant_id, payload.record_id)
-    if not record:
-        raise ValueError(f"Health record {payload.record_id} not found")
+    if not record or (payload.animal_id is not None and record.animal_id != payload.animal_id):
+        raise NotFound("Health record not found")
 
     # Only what the client sent, nulls included so a field can be cleared.
     patch = resolve_patch(
@@ -65,24 +66,10 @@ async def execute(
     for name, value in patch.items():
         setattr(record, name, value)
 
-    if "withdrawal_days" in patch and record.withdrawal_days is None:
-        # The withdrawal was removed, so the date derived from it goes with it.
-        record.withdrawal_until = None
-    elif "withdrawal_days" in patch:
-        # Recalculate withdrawal_until if treatment
-        if record.event_type == "TREATMENT" and record.duration_days:
-            end_treatment = local_date(record.occurred_at) + timedelta(days=record.duration_days)
-            record.withdrawal_until = end_treatment + timedelta(days=record.withdrawal_days)
-
-            # Update animal withdrawal
-            animal = await uow.animals.get(tenant_id, record.animal_id)
-            if animal:
-                animal.in_milk_withdrawal = True
-                animal.withdrawal_until = record.withdrawal_until
-                animal.bump_version()
-                await uow.animals.update(animal)
+    # The withdrawal end is derived from the record's own date, treatment length
+    # and withdrawal days, so any of them changing moves it.
+    if {"occurred_at", "duration_days", "withdrawal_days"} & patch.keys():
+        record.recompute_withdrawal()
 
     record.bump_version()
-    await uow.health_records.update(record)
-
-    return record
+    return await uow.health_records.update(record)

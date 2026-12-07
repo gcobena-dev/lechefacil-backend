@@ -190,6 +190,7 @@ def create_app(
     api.include_router(animal_statuses.router)
     api.include_router(animal_events.router)
     api.include_router(health_records.router)
+    api.include_router(health_records.herd_router)
     api.include_router(lactations.router)
     api.include_router(animal_certificates.router)
     api.include_router(breeds.router)

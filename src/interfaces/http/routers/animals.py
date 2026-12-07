@@ -209,6 +209,9 @@ async def list_animals_endpoint(
     except Exception:
         lot_by_name = {}
 
+    withdrawals = await uow.health_records.withdrawals_by_animal(
+        context.tenant_id, animal_ids=[item.id for item in result.items]
+    )
     enriched_items = []
     for item in result.items:
         primary = await uow.attachments.get_primary_for_owner(
@@ -247,6 +250,8 @@ async def list_animals_endpoint(
         data["primary_photo_url"] = primary.storage_key if primary else None
         data["primary_photo_signed_url"] = signed_url
         data["photos_count"] = count
+        data["withdrawal_until"] = withdrawals.get(item.id)
+        data["in_milk_withdrawal"] = item.id in withdrawals
         enriched_items.append(AnimalResponse.model_validate(data))
     items = enriched_items
     next_cursor = str(result.next_cursor) if result.next_cursor else None
@@ -425,6 +430,11 @@ async def get_animal_endpoint(
                 data["sire_name"] = herd_bull.name
     data["photo_url"] = primary.storage_key if primary else None
     data["primary_photo_signed_url"] = signed_url
+    withdrawals = await uow.health_records.withdrawals_by_animal(
+        context.tenant_id, animal_ids=[result.id]
+    )
+    data["withdrawal_until"] = withdrawals.get(result.id)
+    data["in_milk_withdrawal"] = result.id in withdrawals
     return AnimalResponse.model_validate(data)
 
 

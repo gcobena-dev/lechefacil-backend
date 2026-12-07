@@ -1,25 +1,78 @@
 from __future__ import annotations
 
+from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from src.application.errors import PermissionDenied
 from src.application.use_cases.health import (
     create_health_record,
     delete_health_record,
     list_health_records,
     update_health_record,
 )
+from src.domain.models.health_record import is_in_withdrawal
 from src.interfaces.http.deps import get_auth_context, get_uow
 from src.interfaces.http.schemas.health_records import (
+    HealthEventTypeLiteral,
+    HealthRecordAnimal,
     HealthRecordCreate,
     HealthRecordListResponse,
     HealthRecordResponse,
     HealthRecordUpdate,
+    HerdHealthRecordListResponse,
+    HerdHealthRecordResponse,
 )
 from src.interfaces.middleware.auth_middleware import AuthContext
+from src.utils.datetime_tz import local_today
 
 router = APIRouter(prefix="/animals/{animal_id}/health", tags=["health"])
+herd_router = APIRouter(prefix="/health-records", tags=["health"])
+
+
+@herd_router.get("", response_model=HerdHealthRecordListResponse)
+async def list_herd_health_records_endpoint(
+    date_from: date | None = Query(None, description="Event day (Ecuador), inclusive"),
+    date_to: date | None = Query(None, description="Event day (Ecuador), inclusive"),
+    event_type: HealthEventTypeLiteral | None = Query(None),
+    animal_id: UUID | None = Query(None),
+    in_withdrawal: bool = Query(False, description="Only records in milk withdrawal today"),
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    """Health records of the whole herd (newest first), with their animal."""
+    today = local_today()
+    records, total = await uow.health_records.list_for_tenant(
+        context.tenant_id,
+        date_from=date_from,
+        date_to=date_to,
+        event_type=event_type,
+        animal_id=animal_id,
+        in_withdrawal_on=today if in_withdrawal else None,
+        limit=limit,
+        offset=offset,
+    )
+    animals: dict[UUID, HealthRecordAnimal] = {}
+    for animal_uuid in {r.animal_id for r in records}:
+        animal = await uow.animals.get(context.tenant_id, animal_uuid)
+        if animal:
+            animals[animal_uuid] = HealthRecordAnimal(
+                id=animal.id, tag=animal.tag, name=animal.name
+            )
+    items = [
+        HerdHealthRecordResponse.model_validate(
+            {
+                **HealthRecordResponse.model_validate(r).model_dump(),
+                "animal": animals.get(r.animal_id),
+                "in_withdrawal": is_in_withdrawal(today, r.occurred_at, r.withdrawal_until),
+            }
+        )
+        for r in records
+    ]
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("", response_model=HealthRecordResponse, status_code=status.HTTP_201_CREATED)
@@ -30,6 +83,8 @@ async def create_health_record_endpoint(
     uow=Depends(get_uow),
 ):
     """Create a new health record for an animal."""
+    if not context.role.can_write_health():
+        raise PermissionDenied("Role not allowed to create health records")
 
     input_data = create_health_record.CreateHealthRecordInput(
         animal_id=animal_id,
@@ -43,6 +98,7 @@ async def create_health_record_endpoint(
         medication=payload.medication,
         duration_days=payload.duration_days,
         withdrawal_days=payload.withdrawal_days,
+        recorded_by=context.user_id,
     )
 
     result = await create_health_record.execute(uow, context.tenant_id, input_data)
@@ -96,9 +152,12 @@ async def update_health_record_endpoint(
     uow=Depends(get_uow),
 ):
     """Update a health record."""
+    if not context.role.can_write_health():
+        raise PermissionDenied("Role not allowed to update health records")
 
     input_data = update_health_record.UpdateHealthRecordInput(
         record_id=record_id,
+        animal_id=animal_id,
         **payload.model_dump(exclude_unset=True),
         fields_set=frozenset(payload.model_fields_set),
     )
@@ -117,6 +176,8 @@ async def delete_health_record_endpoint(
     uow=Depends(get_uow),
 ):
     """Delete a health record."""
+    if not context.role.can_delete_health():
+        raise PermissionDenied("Role not allowed to delete health records")
 
-    await delete_health_record.execute(uow, context.tenant_id, record_id)
+    await delete_health_record.execute(uow, context.tenant_id, record_id, animal_id)
     await uow.commit()
