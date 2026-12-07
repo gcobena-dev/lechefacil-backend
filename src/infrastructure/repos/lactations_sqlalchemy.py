@@ -181,6 +181,40 @@ class LactationsSQLAlchemyRepository(LactationsRepository):
             for row in result.all()
         }
 
+    async def productions_by_lactation(
+        self, tenant_id: UUID, lactation_ids: list[UUID]
+    ) -> dict[UUID, list]:
+        """Productions of each lactation (same rule as `metrics_for_lactations`), one query."""
+        from src.infrastructure.repos.milk_productions_sqlalchemy import (
+            MilkProductionsSQLAlchemyRepository,
+        )
+
+        if not lactation_ids:
+            return {}
+        belongs = (MilkProductionORM.lactation_id == LactationORM.id) | (
+            MilkProductionORM.lactation_id.is_(None)
+            & (MilkProductionORM.animal_id == LactationORM.animal_id)
+            & date_in_lactation_clause(MilkProductionORM.date, LactationORM)
+        )
+        stmt = (
+            select(LactationORM.id, MilkProductionORM)
+            .select_from(LactationORM)
+            .join(
+                MilkProductionORM,
+                belongs
+                & MilkProductionORM.deleted_at.is_(None)
+                & (MilkProductionORM.tenant_id == LactationORM.tenant_id),
+            )
+            .where(LactationORM.tenant_id == tenant_id)
+            .where(LactationORM.id.in_(list(set(lactation_ids))))
+            .order_by(MilkProductionORM.date)
+        )
+        to_domain = MilkProductionsSQLAlchemyRepository(self.session)._to_domain
+        out: dict[UUID, list] = {lid: [] for lid in lactation_ids}
+        for lid, orm in (await self.session.execute(stmt)).all():
+            out[lid].append(to_domain(orm))
+        return out
+
     async def list_open_with_animal(self, tenant_id: UUID) -> list[dict]:
         """List open lactations with animal tag and name via JOIN."""
         stmt = (

@@ -15,6 +15,8 @@ from src.interfaces.http.schemas.analysis import (
     ConceptionRateGroup,
     ExtendedReproductionKPIsResponse,
     HeatCycleRow,
+    LowProducerItem,
+    LowProducersResponse,
     RateSummary,
     ServicesPerConception,
 )
@@ -92,3 +94,47 @@ async def get_extended_reproduction_kpis(
             for c in k.cycles
         ],
     )
+
+
+@router.get("/low-producers", response_model=LowProducersResponse)
+async def get_low_producers(
+    date_param: date | None = Query(None, alias="date"),
+    limit: int = Query(10, ge=1, le=200),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> LowProducersResponse:
+    """Cows in milk ranked by their last-14-days average relative to herd cows
+    at a similar DIM (lowest first), with the 305-day projection; for culls."""
+    from src.application.services.lactation_curve import (
+        load_low_producers,
+        low_producer_reason,
+    )
+
+    on_date = date_param or local_today()
+    ranked, info = await load_low_producers(uow, context.tenant_id, on_date)
+    items = []
+    for i, lp in enumerate(ranked[:limit], start=1):
+        animal, st = info[lp.cow.animal_id]
+        items.append(
+            LowProducerItem(
+                rank=i,
+                animal_id=str(animal.id),
+                tag=animal.tag,
+                name=animal.name,
+                lactation_id=str(lp.cow.lactation_id) if lp.cow.lactation_id else None,
+                lactation_number=st.lactation_number,
+                days_in_milk=lp.cow.dim,
+                repro_status=st.repro_status,
+                recent_avg_liters=round(lp.cow.recent_avg, 2),
+                recent_days=lp.cow.recent_days,
+                peer_avg_liters=round(lp.peer_avg, 2),
+                peers=lp.peers,
+                peer_scope=lp.peer_scope,
+                ratio=round(lp.ratio, 3),
+                change_pct=lp.change_pct,
+                projected_305=lp.cow.projected_305,
+                projection_method=lp.cow.projection_method,
+                reason=low_producer_reason(lp),
+            )
+        )
+    return LowProducersResponse(date=on_date, total=len(ranked), items=items)

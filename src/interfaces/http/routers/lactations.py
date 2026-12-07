@@ -7,6 +7,14 @@ from fastapi import APIRouter, Depends
 from src.application.use_cases.animals import list_lactations
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.schemas.analysis import (
+    CurvePeak,
+    CurvePoint,
+    FittedPoint,
+    LactationCurveResponse,
+    Projection305,
+    WoodParams,
+)
 from src.interfaces.http.schemas.lactations import (
     LactationResponse,
     LactationsListResponse,
@@ -88,3 +96,66 @@ async def get_lactation(
         response.currency = metrics.currency
 
         return response
+
+
+@router.get("/lactations/{lactation_id}/curve", response_model=LactationCurveResponse)
+async def get_lactation_curve(
+    lactation_id: UUID,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> LactationCurveResponse:
+    """Daily liters with DIM, peak, totals and the 305-day projection (live).
+
+    See application.services.lactation_curve for the projection methods."""
+    from src.application.errors import NotFound
+    from src.application.services.lactation_curve import load_curve
+    from src.utils.datetime_tz import local_today
+
+    lactation = await uow.lactations.get(context.tenant_id, lactation_id)
+    if not lactation:
+        raise NotFound("Lactation not found")
+    curve = await load_curve(uow, context.tenant_id, lactation, local_today())
+    wood = curve.projection.wood
+    points = curve.points
+    peak = max(points, key=lambda p: p.liters, default=None)
+    return LactationCurveResponse(
+        lactation_id=str(lactation.id),
+        animal_id=str(lactation.animal_id),
+        number=lactation.number,
+        start_date=lactation.start_date,
+        end_date=lactation.end_date,
+        status=lactation.status,
+        current_dim=curve.current_dim,
+        recorded_days=len(points),
+        total_liters=curve.total_liters,
+        sellable_liters=round(curve.total_liters - curve.discarded_liters, 2),
+        discarded_liters=curve.discarded_liters,
+        average_daily_liters=round(curve.total_liters / len(points), 2) if points else None,
+        peak=CurvePeak(date=peak.day, dim=peak.dim, liters=peak.liters) if peak else None,
+        projection_305=Projection305(
+            liters=curve.projection.liters_305,
+            method=curve.projection.method,
+            confidence=curve.projection.confidence,
+            wood=WoodParams(
+                a=round(wood.a, 4),
+                b=round(wood.b, 4),
+                c=round(wood.c, 5),
+                r2=round(wood.r2, 3),
+                peak_dim=wood.peak_dim,
+            )
+            if wood
+            else None,
+        ),
+        points=[
+            CurvePoint(
+                date=p.day,
+                dim=p.dim,
+                liters=p.liters,
+                sellable_liters=round(p.sellable, 2),
+                discarded_liters=p.discarded,
+                fitted_liters=round(wood.predict(p.dim), 2) if wood else None,
+            )
+            for p in points
+        ],
+        fitted_curve=[FittedPoint(dim=t, liters=v) for t, v in curve.fitted],
+    )

@@ -55,3 +55,84 @@ class ExtendedReproductionKPIsResponse(BaseModel):
     heat_detection_rate: RateSummary
     pregnancy_rate_21d: RateSummary
     cycles: list[HeatCycleRow]
+
+
+class CurvePoint(BaseModel):
+    date: date
+    dim: int
+    liters: float
+    sellable_liters: float
+    discarded_liters: float
+    fitted_liters: float | None = None
+
+
+class FittedPoint(BaseModel):
+    dim: int
+    liters: float
+
+
+class CurvePeak(BaseModel):
+    date: date
+    dim: int
+    liters: float
+
+
+class WoodParams(BaseModel):
+    a: float
+    b: float
+    c: float
+    r2: float
+    peak_dim: int
+
+
+class Projection305(BaseModel):
+    liters: float | None
+    method: str  # actual | wood | extension | none
+    confidence: str | None  # high | medium | low
+    wood: WoodParams | None = None
+
+
+class LactationCurveResponse(BaseModel):
+    lactation_id: str
+    animal_id: str
+    number: int
+    start_date: date
+    end_date: date | None
+    status: str
+    current_dim: int | None
+    recorded_days: int
+    total_liters: float
+    sellable_liters: float
+    discarded_liters: float
+    average_daily_liters: float | None
+    peak: CurvePeak | None
+    projection_305: Projection305
+    points: list[CurvePoint]
+    fitted_curve: list[FittedPoint]  # Wood curve every 5 DIM (1..305), empty without fit
+
+
+class LowProducerItem(BaseModel):
+    rank: int
+    animal_id: str
+    tag: str
+    name: str | None
+    lactation_id: str | None
+    lactation_number: int | None
+    days_in_milk: int
+    repro_status: str | None
+    recent_avg_liters: float
+    recent_days: int
+    peer_avg_liters: float
+    peers: int
+    peer_scope: str  # similar_dim | herd
+    ratio: float
+    change_pct: int
+    projected_305: float | None
+    projection_method: str | None
+    reason: str
+
+
+class LowProducersResponse(BaseModel):
+    date: date
+    total: int  # cows in milk with enough recent data
+    items: list[LowProducerItem]
