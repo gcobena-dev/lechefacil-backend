@@ -64,13 +64,13 @@ async def list_herd_health_records_endpoint(
         limit=limit,
         offset=offset,
     )
-    animals: dict[UUID, HealthRecordAnimal] = {}
-    for animal_uuid in {r.animal_id for r in records}:
-        animal = await uow.animals.get(context.tenant_id, animal_uuid)
-        if animal:
-            animals[animal_uuid] = HealthRecordAnimal(
-                id=animal.id, tag=animal.tag, name=animal.name
-            )
+    # One query for every animal of the page (not one per animal).
+    animals: dict[UUID, HealthRecordAnimal] = {
+        aid: HealthRecordAnimal(id=a.id, tag=a.tag, name=a.name)
+        for aid, a in (
+            await uow.animals.get_many(context.tenant_id, {r.animal_id for r in records})
+        ).items()
+    }
     items = [
         HerdHealthRecordResponse.model_validate(
             {
