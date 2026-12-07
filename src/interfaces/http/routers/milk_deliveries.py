@@ -25,6 +25,9 @@ from src.interfaces.http.schemas.milk_deliveries import (
     MilkDeliveryCreate,
     MilkDeliveryResponse,
     MilkDeliveryUpdate,
+    ReconciliationResponse,
+    ReconciliationRow,
+    ReconciliationTotals,
 )
 from src.utils.datetime_tz import local_date
 
@@ -226,3 +229,67 @@ async def summary(
         context.tenant_id, date_from=df, date_to=dt, buyer_id=bid, period=period
     )
     return [DeliverySummaryItem(**r) for r in rows]
+
+
+@router.get("/reconciliation", response_model=ReconciliationResponse)
+async def reconciliation(
+    date_from: DtDate = Query(...),
+    date_to: DtDate = Query(...),
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    """Produced vs discarded (withdrawal) vs sellable vs delivered, per day and in total."""
+    from src.application.services.milk_withdrawal import (
+        load_withdrawal_spans,
+        milk_by_day,
+        reconcile,
+    )
+
+    if date_from > date_to:
+        raise ValidationError("date_from must be before or equal to date_to")
+    if (date_to - date_from).days > 366:
+        raise ValidationError("Date range cannot exceed 366 days")
+    productions = await uow.milk_productions.list(
+        context.tenant_id, date_from=date_from, date_to=date_to, animal_id=None
+    )
+    spans = await load_withdrawal_spans(
+        uow,
+        context.tenant_id,
+        date_from,
+        date_to,
+        {p.animal_id for p in productions if p.animal_id},
+    )
+    deliveries = await uow.milk_deliveries.list(
+        context.tenant_id, date_from=date_from, date_to=date_to, buyer_id=None
+    )
+    delivered: dict[DtDate, Decimal] = {}
+    for d in deliveries:
+        delivered[d.date] = delivered.get(d.date, Decimal("0")) + Decimal(str(d.volume_l))
+    days = reconcile(date_from, date_to, milk_by_day(productions, spans), delivered)
+    rows = [
+        ReconciliationRow(
+            date=d.date,
+            produced=_round2(d.produced),
+            discarded_withdrawal=_round2(d.discarded_withdrawal),
+            sellable=_round2(d.sellable),
+            delivered=_round2(d.delivered),
+            difference=_round2(d.difference),
+        )
+        for d in days
+    ]
+
+    def total(attr: str) -> Decimal:
+        return _round2(sum((getattr(d, attr) for d in days), Decimal("0")))
+
+    return ReconciliationResponse(
+        date_from=date_from,
+        date_to=date_to,
+        days=rows,
+        totals=ReconciliationTotals(
+            produced=total("produced"),
+            discarded_withdrawal=total("discarded_withdrawal"),
+            sellable=total("sellable"),
+            delivered=total("delivered"),
+            difference=total("difference"),
+        ),
+    )

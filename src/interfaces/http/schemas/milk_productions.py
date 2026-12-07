@@ -47,6 +47,8 @@ class MilkProductionResponse(BaseModel):
     animal_id: UUID | None
     buyer_id: UUID | None
     date_time: datetime
+    #: Business day (Ecuador) of the production.
+    date: DtDate | None = None
     shift: str
     input_unit: str
     input_quantity: Decimal
@@ -58,6 +60,8 @@ class MilkProductionResponse(BaseModel):
     notes: str | None
     client_request_id: UUID | None = None
     recorded_by: UUID | None = None
+    #: The cow was in milk withdrawal that day (computed live): discard the milk.
+    in_withdrawal: bool = False
     version: int
     created_at: datetime
     updated_at: datetime

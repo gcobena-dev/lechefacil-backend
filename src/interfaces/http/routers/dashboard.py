@@ -32,58 +32,52 @@ async def get_daily_kpis(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> DailyKPIsResponse:
-    # Get today's production data
-    productions = await uow.milk_productions.list(
-        context.tenant_id,
-        date_from=date_param,
-        date_to=date_param,
-        animal_id=None,  # All animals
-    )
+    """KPIs of the day. Milk of cows in withdrawal is reported apart.
 
-    # Calculate KPIs
-    total_liters = sum(p.volume_l for p in productions)
-    total_revenue = sum(p.amount for p in productions if p.amount) or Decimal("0")
-
-    # Count only animals that produced today (distinct animals in productions)
-    produced_animals_today = len(
-        {p.animal_id for p in productions if getattr(p, "animal_id", None)}
-    )
-
-    active_animals_count = produced_animals_today
-
-    average_per_animal = (
-        (total_liters / produced_animals_today) if produced_animals_today > 0 else Decimal("0")
-    )
-
-    # Calculate trends (yesterday comparison)
+    - total_liters: everything produced (withdrawal included);
+    - discarded_liters: produced by cows in milk withdrawal that day;
+    - sellable_liters = total_liters - discarded_liters;
+    - total_revenue: value of the sellable liters only;
+    - active_animals_count: animals in the herd (not sold/dead/culled);
+    - milked_today_count: distinct cows with a production that day.
+    """
     from datetime import timedelta
 
+    from src.application.services.milk_withdrawal import load_withdrawal_spans, milk_by_day
+
     yesterday = date_param - timedelta(days=1)
-    yesterday_productions = await uow.milk_productions.list(
+    productions = await uow.milk_productions.list(
+        context.tenant_id, date_from=yesterday, date_to=date_param, animal_id=None
+    )
+    spans = await load_withdrawal_spans(
+        uow,
         context.tenant_id,
-        date_from=yesterday,
-        date_to=yesterday,
-        animal_id=None,  # All animals
+        yesterday,
+        date_param,
+        {p.animal_id for p in productions if p.animal_id},
     )
+    by_day = milk_by_day(productions, spans)
+    today_milk = by_day.get(date_param)
+    prev_milk = by_day.get(yesterday)
 
-    yesterday_liters = sum(p.volume_l for p in yesterday_productions)
-    yesterday_revenue = sum(p.amount for p in yesterday_productions if p.amount) or Decimal("0")
-    # Use yesterday's distinct producing animals for average baseline
-    produced_animals_yesterday = len(
-        {p.animal_id for p in yesterday_productions if getattr(p, "animal_id", None)}
-    )
-    yesterday_avg = (
-        (yesterday_liters / produced_animals_yesterday)
-        if produced_animals_yesterday > 0
-        else Decimal("0")
-    )
+    def cows(day: date) -> int:
+        return len({p.animal_id for p in productions if p.date == day and p.animal_id})
 
-    # Calculate percentage changes
+    milked_today = cows(date_param)
+    milked_yesterday = cows(yesterday)
+    total_liters = today_milk.produced if today_milk else Decimal("0")
+    discarded = today_milk.discarded if today_milk else Decimal("0")
+    total_revenue = today_milk.sellable_amount if today_milk else Decimal("0")
+    yesterday_liters = prev_milk.produced if prev_milk else Decimal("0")
+    yesterday_revenue = prev_milk.sellable_amount if prev_milk else Decimal("0")
+
+    average_per_animal = total_liters / milked_today if milked_today else Decimal("0")
+    yesterday_avg = yesterday_liters / milked_yesterday if milked_yesterday else Decimal("0")
+    active_animals_count = await uow.animals.count(context.tenant_id, is_active=True)
+
     def calc_trend(current: Decimal, previous: Decimal) -> str:
-        # Convert to Decimal to handle mixed types
         current = Decimal(str(current)) if current is not None else Decimal("0")
         previous = Decimal(str(previous)) if previous is not None else Decimal("0")
-
         if previous == 0:
             return "+100%" if current > 0 else "0%"
         change = ((current - previous) / previous) * 100
@@ -97,16 +91,18 @@ async def get_daily_kpis(
         average_vs_yesterday=calc_trend(average_per_animal, yesterday_avg),
     )
 
-    # Normalize decimals to two fractional digits
     def quant(x):
-        return x.quantize(Decimal("0.01")) if isinstance(x, Decimal) else x
+        return Decimal(str(x)).quantize(Decimal("0.01"))
 
     return DailyKPIsResponse(
         date=date_param,
         total_liters=quant(total_liters),
-        total_revenue=quant(total_revenue or Decimal("0")),
+        discarded_liters=quant(discarded),
+        sellable_liters=quant(total_liters - discarded),
+        total_revenue=quant(total_revenue),
         average_per_animal=quant(average_per_animal),
         active_animals_count=active_animals_count,
+        milked_today_count=milked_today,
         trends=trends,
     )
 

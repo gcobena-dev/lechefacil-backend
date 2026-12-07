@@ -25,6 +25,7 @@ from src.application.services.milk_productions import (
     shift_of,
     to_liters,
 )
+from src.application.services.milk_withdrawal import in_withdrawal, load_withdrawal_spans
 from src.application.use_cases.animals import auto_link_production_to_lactation
 from src.domain.models.milk_production import MilkProduction
 from src.domain.value_objects.owner_type import OwnerType
@@ -77,6 +78,23 @@ async def _find_same_shift(uow, tenant_id: UUID, animal_id: UUID, day: DtDate, s
     return next((e for e in existing_same if (e.shift or shift_of(e.date_time)) == shift_val), None)
 
 
+async def with_withdrawal_flag(uow, tenant_id: UUID, items) -> list[MilkProductionResponse]:
+    """Responses with `in_withdrawal` computed live (one query for the batch)."""
+    responses = [
+        r if isinstance(r, MilkProductionResponse) else MilkProductionResponse.model_validate(r)
+        for r in items
+    ]
+    if not responses:
+        return responses
+    days = [local_date(r.date_time) if r.date is None else r.date for r in responses]
+    spans = await load_withdrawal_spans(
+        uow, tenant_id, min(days), max(days), {r.animal_id for r in responses if r.animal_id}
+    )
+    for r, day in zip(responses, days, strict=True):
+        r.in_withdrawal = in_withdrawal(spans, r.animal_id, day)
+    return responses
+
+
 @router.get("/", response_model=MilkProductionListResponse)
 async def list_productions(
     date_from: str | None = Query(None),
@@ -118,7 +136,7 @@ async def list_productions(
         offset=offset,
     )
     return MilkProductionListResponse(
-        items=[MilkProductionResponse.model_validate(item) for item in items],
+        items=await with_withdrawal_flag(uow, context.tenant_id, items),
         total=total,
         limit=limit,
         offset=offset,
@@ -145,7 +163,7 @@ async def create_production(
         )
         if prior is not None:
             response.status_code = status.HTTP_200_OK
-            return MilkProductionResponse.model_validate(prior)
+            return (await with_withdrawal_flag(uow, context.tenant_id, [prior]))[0]
 
     await ensure_milkable_animal(uow, context.tenant_id, payload.animal_id)
 
@@ -243,7 +261,7 @@ async def create_production(
     session_factory = getattr(request.app.state, "session_factory", None)
     if session_factory is not None:
         background_tasks.add_task(dispatch_events, session_factory, events)
-    return MilkProductionResponse.model_validate(created)
+    return (await with_withdrawal_flag(uow, context.tenant_id, [created]))[0]
 
 
 @router.post(
@@ -386,6 +404,7 @@ async def create_productions_bulk(
         session_factory = getattr(request.app.state, "session_factory", None)
         if session_factory is not None:
             background_tasks.add_task(dispatch_events, session_factory, events)
+    results = await with_withdrawal_flag(uow, context.tenant_id, results)
     return MilkProductionsBulkResponse(items=results, skipped=skipped)
 
 
@@ -480,7 +499,7 @@ async def update_production(
     if not updated:
         raise NotFound("Production not found")
     await uow.commit()
-    return MilkProductionResponse.model_validate(updated)
+    return (await with_withdrawal_flag(uow, context.tenant_id, [updated]))[0]
 
 
 @router.delete("/{production_id}", status_code=status.HTTP_204_NO_CONTENT)

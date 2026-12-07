@@ -132,6 +132,19 @@ class ReportService:
 
         # Calculate KPIs
         total_liters_produced = sum(p.volume_l for p in productions)
+        # Milk of cows in withdrawal (live): discarded, not sellable.
+        from src.application.services.milk_withdrawal import load_withdrawal_spans, milk_by_day
+
+        spans = await load_withdrawal_spans(
+            uow,
+            tenant_id,
+            request.date_from,
+            request.date_to,
+            {p.animal_id for p in productions if p.animal_id},
+        )
+        discarded_withdrawal = sum(
+            (m.discarded for m in milk_by_day(productions, spans).values()), Decimal("0")
+        )
         total_liters_delivered = sum(d.volume_l for d in deliveries)
         total_revenue = (
             sum((d.amount or Decimal("0")) for d in deliveries) if deliveries else Decimal("0")
@@ -328,6 +341,8 @@ class ReportService:
             data = {
                 "summary": {
                     "total_liters_produced": float(total_liters_produced),
+                    "discarded_withdrawal_liters": float(discarded_withdrawal),
+                    "sellable_liters": float(total_liters_produced - discarded_withdrawal),
                     "total_liters_delivered": float(total_liters_delivered),
                     "retention_difference": float(retention_difference),
                     "retention_percentage": float(retention_percentage),
@@ -379,6 +394,7 @@ class ReportService:
         # KPIs section
         kpis = {
             "total_liters_produced": total_liters_produced,
+            "discarded_withdrawal_liters": Decimal(str(discarded_withdrawal)),
             "total_liters_delivered": total_liters_delivered,
             "retention_difference": retention_difference,
             "total_revenue": total_revenue,

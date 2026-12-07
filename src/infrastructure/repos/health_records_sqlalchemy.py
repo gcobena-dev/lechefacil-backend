@@ -221,6 +221,32 @@ class HealthRecordsSQLAlchemyRepository:
         result = await self.session.execute(stmt)
         return {row[0]: row[1] for row in result.all()}
 
+    async def withdrawal_spans(
+        self,
+        tenant_id: UUID,
+        date_from: date,
+        date_to: date,
+        animal_ids: list[UUID] | None = None,
+    ) -> list[tuple[UUID, datetime, date]]:
+        """(animal_id, occurred_at, withdrawal_until) of withdrawals touching the range."""
+        if animal_ids is not None and not animal_ids:
+            return []
+        stmt = (
+            select(
+                HealthRecordORM.animal_id,
+                HealthRecordORM.occurred_at,
+                HealthRecordORM.withdrawal_until,
+            )
+            .where(HealthRecordORM.tenant_id == tenant_id)
+            .where(HealthRecordORM.deleted_at.is_(None))
+            .where(HealthRecordORM.withdrawal_until.is_not(None))
+            .where(HealthRecordORM.withdrawal_until >= date_from)
+            .where(HealthRecordORM.occurred_at < day_end_utc(date_to))
+        )
+        if animal_ids is not None:
+            stmt = stmt.where(HealthRecordORM.animal_id.in_(list(set(animal_ids))))
+        return [tuple(r) for r in (await self.session.execute(stmt)).all()]
+
     async def get_ongoing_treatments(
         self, tenant_id: UUID, on_date: date | None = None
     ) -> list[HealthRecord]:

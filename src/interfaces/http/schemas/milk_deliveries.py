@@ -49,3 +49,28 @@ class DeliverySummaryItem(BaseModel):
     period: str
     total_liters: Decimal
     total_amount: Decimal
+
+
+class ReconciliationRow(BaseModel):
+    date: DtDate
+    produced: Decimal
+    discarded_withdrawal: Decimal
+    sellable: Decimal
+    delivered: Decimal
+    #: sellable - delivered (> 0: sellable milk not delivered)
+    difference: Decimal
+
+
+class ReconciliationTotals(BaseModel):
+    produced: Decimal
+    discarded_withdrawal: Decimal
+    sellable: Decimal
+    delivered: Decimal
+    difference: Decimal
+
+
+class ReconciliationResponse(BaseModel):
+    date_from: DtDate
+    date_to: DtDate
+    days: list[ReconciliationRow]
+    totals: ReconciliationTotals

@@ -16,10 +16,19 @@ class DailyKPIsTrends(BaseModel):
 
 class DailyKPIsResponse(BaseModel):
     date: date
+    #: Everything produced that day (milk in withdrawal included).
     total_liters: Decimal
+    #: Produced by cows in milk withdrawal (must be discarded).
+    discarded_liters: Decimal = Decimal("0")
+    #: total_liters - discarded_liters
+    sellable_liters: Decimal = Decimal("0")
+    #: Value of the sellable liters.
     total_revenue: Decimal
     average_per_animal: Decimal
+    #: Animals in the herd (not sold, dead or culled).
     active_animals_count: int
+    #: Distinct cows with a production that day.
+    milked_today_count: int = 0
     trends: DailyKPIsTrends
 
 

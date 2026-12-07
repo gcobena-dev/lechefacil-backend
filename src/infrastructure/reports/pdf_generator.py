@@ -107,6 +107,7 @@ class PDFGenerator:
         es_labels = {
             "total_liters_produced": "Total litros producidos",
             "total_liters_delivered": "Total litros entregados",
+            "discarded_withdrawal_liters": "Litros descartados por retiro",
             "retention_difference": "Diferencia de retención",
             "retention_percentage": "Porcentaje de retención",
             "total_records": "Registros totales",
