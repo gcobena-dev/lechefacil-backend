@@ -99,6 +99,8 @@ HEAT_WINDOW = (18, 24)
 OPEN_DAYS = 60
 OPEN_DAYS_CRITICAL = 120
 PROTOCOL_AHEAD_DAYS = 7
+#: Udder problems show in Hoy only when the last test is this recent.
+UDDER_RECENT_DAYS = 90
 #: Vaccine doses due up to this many days ago and not given still show (overdue).
 OVERDUE_DOSE_DAYS = 60
 HEIFER_READY_MONTHS = 15
@@ -425,11 +427,21 @@ def drop_items(animals, herd, productions, on_date: date) -> list[TodayItem]:
     return items
 
 
-def udder_items(animals, udder: dict[UUID, AnimalUdderStatus]) -> list[TodayItem]:
+def udder_items(
+    animals, udder: dict[UUID, AnimalUdderStatus], on_date: date | None = None
+) -> list[TodayItem]:
+    """INFECTADA / CRONICA cows whose last test is recent (≤ 90 days before D).
+
+    An old positive test with no later one is a forgotten follow-up, not a task
+    for today: it would otherwise stay in Hoy forever.
+    """
     items = []
+    since = on_date - timedelta(days=UDDER_RECENT_DAYS) if on_date else None
     for aid, u in udder.items():
         animal = animals.get(aid)
         if animal is None or u.classification not in (UdderStatus.INFECTADA, UdderStatus.CRONICA):
+            continue
+        if since is not None and u.last_test.tested_on < since:
             continue
         quarters = ", ".join(u.last_test.positive_quarters) or "CCS alto"
         label = "Crónica" if u.classification == UdderStatus.CRONICA else "Infectada"
@@ -562,7 +574,7 @@ async def build_today(uow, tenant_id: UUID, on_date: date, now: datetime | None 
         "withdrawals": withdrawal_items(animals, withdrawals, on_date),
         "protocols_due": protocol_items(due, vaccinations, animals, on_date),
         "production_drop": drop_items(animals, herd, productions, on_date),
-        "udder": udder_items(animals, udder),
+        "udder": udder_items(animals, udder, on_date),
         "heifers_ready": heifer_items(animals, herd, on_date, heifer_weights, min_months, min_kg),
         "scale_unsynced": scale_items(devices, now),
     }

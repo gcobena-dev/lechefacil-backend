@@ -141,6 +141,11 @@ def test_withdrawal_udder_heifer_and_scale_items():
     items = udder_items(animals, summarize_udder([pos, old]))
     assert [(i.tag, i.severity, i.udder_test_id) for i in items] == [("2", "critical", pos.id)]
     assert "AD" in items[0].detail
+    # A positive test more than 90 days old with nothing after it: not in Hoy.
+    stale = UdderTest.create(TENANT, b.id, D - timedelta(days=91), quarters={"AD": "1"})
+    assert udder_items(animals, summarize_udder([stale]), D) == []
+    recent = UdderTest.create(TENANT, b.id, D - timedelta(days=90), quarters={"AD": "1"})
+    assert [i.tag for i in udder_items(animals, summarize_udder([recent]), D)] == ["2"]
 
     herd = {a.id: status(a, status_code="HEIFER"), b.id: status(b, status_code="HEIFER")}
     assert [(i.tag, i.days) for i in heifer_items(animals, herd, D)] == [("1", 16)]
