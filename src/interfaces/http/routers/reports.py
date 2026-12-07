@@ -296,3 +296,27 @@ async def export_all_reports(
         reports = [await t for t in tasks]
 
     return reports
+
+
+@router.get("/margin")
+async def get_margin_report(
+    date_from: date,
+    date_to: date,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> dict:
+    """Monthly income over feed cost (IOFC) and margin, per liter and per milking
+    cow per day, and per lot when costs are assigned to lots (ADMIN, MANAGER).
+    See application.services.margin for the formulas."""
+    from datetime import timedelta
+
+    from src.application.errors import ValidationError
+    from src.application.services.margin import load_margin
+
+    if not context.role.can_manage_costs():
+        raise PermissionDenied("Role not allowed to see the margin report")
+    if date_from > date_to:
+        raise ValidationError("date_from must be before or equal to date_to")
+    if (date_to - date_from) > timedelta(days=366):
+        raise ValidationError("Date range cannot exceed 366 days")
+    return await load_margin(uow, context.tenant_id, date_from, date_to)

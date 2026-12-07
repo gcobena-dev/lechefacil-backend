@@ -55,3 +55,11 @@ class Role(str, Enum):
     def can_manage_devices(self) -> bool:
         """Scale devices: register, pair, rotate keys, deactivate."""
         return self is Role.ADMIN
+
+    def can_manage_costs(self) -> bool:
+        """Farm costs and the margin report."""
+        return self in {Role.ADMIN, Role.MANAGER}
+
+    def can_record_weights(self) -> bool:
+        """Record animal weighings."""
+        return self in {Role.ADMIN, Role.MANAGER, Role.WORKER, Role.VETERINARIAN}

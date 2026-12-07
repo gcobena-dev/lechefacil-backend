@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DECIMAL, DateTime, String, Uuid, func
+from sqlalchemy import DECIMAL, DateTime, Integer, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.infrastructure.db.base import Base
@@ -23,6 +23,12 @@ class TenantConfigORM(Base):
     )
     default_currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
     default_price_per_l: Mapped[str | None] = mapped_column(DECIMAL(10, 4), nullable=True)
+    min_breeding_age_months: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=15, server_default="15"
+    )
+    min_breeding_weight_kg: Mapped[str] = mapped_column(
+        DECIMAL(6, 1), nullable=False, default=350, server_default="350"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )

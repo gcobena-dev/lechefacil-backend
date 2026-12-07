@@ -25,6 +25,8 @@ class TenantConfigSQLAlchemyRepository(TenantConfigRepository):
             default_production_input_unit=orm.default_production_input_unit,
             default_currency=orm.default_currency,
             default_price_per_l=orm.default_price_per_l,
+            min_breeding_age_months=orm.min_breeding_age_months,
+            min_breeding_weight_kg=orm.min_breeding_weight_kg,
             updated_at=orm.updated_at,
         )
 
@@ -48,6 +50,8 @@ class TenantConfigSQLAlchemyRepository(TenantConfigRepository):
                 default_production_input_unit=config.default_production_input_unit,
                 default_currency=config.default_currency,
                 default_price_per_l=config.default_price_per_l,
+                min_breeding_age_months=config.min_breeding_age_months,
+                min_breeding_weight_kg=config.min_breeding_weight_kg,
             )
             self.session.add(orm)
             await self.session.flush()
@@ -61,6 +65,8 @@ class TenantConfigSQLAlchemyRepository(TenantConfigRepository):
         orm.default_production_input_unit = config.default_production_input_unit
         orm.default_currency = config.default_currency
         orm.default_price_per_l = config.default_price_per_l
+        orm.min_breeding_age_months = config.min_breeding_age_months
+        orm.min_breeding_weight_kg = config.min_breeding_weight_kg
         await self.session.flush()
         return self._to_domain(orm)
 

@@ -51,6 +51,8 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         self.access_requests = None
         self.health_protocols = None
         self.udder_tests = None
+        self.farm_costs = None
+        self.animal_weights = None
 
     async def __aenter__(self) -> UnitOfWork:
         self.session = self._session_factory()
@@ -137,6 +139,13 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         self.access_requests = AccessRequestsSQLAlchemyRepository(self.session)
         self.health_protocols = HealthProtocolsSQLAlchemyRepository(self.session)
         self.udder_tests = UdderTestsSQLAlchemyRepository(self.session)
+        from src.infrastructure.repos.animal_weights_sqlalchemy import (
+            AnimalWeightsSQLAlchemyRepository,
+        )
+        from src.infrastructure.repos.farm_costs_sqlalchemy import FarmCostsSQLAlchemyRepository
+
+        self.farm_costs = FarmCostsSQLAlchemyRepository(self.session)
+        self.animal_weights = AnimalWeightsSQLAlchemyRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:

@@ -17,4 +17,7 @@ class TenantConfig:
     default_production_input_unit: str = "lb"
     default_currency: str = "USD"
     default_price_per_l: Decimal | None = None
+    # A heifer is ready to breed from this age and weight (live, see weights)
+    min_breeding_age_months: int = 15
+    min_breeding_weight_kg: Decimal = Decimal("350")
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date as DtDate
 
 from pydantic import BaseModel
 
@@ -27,8 +27,8 @@ class ConceptionRateGroup(BaseModel):
 
 
 class HeatCycleRow(BaseModel):
-    start: date
-    end: date
+    start: DtDate
+    end: DtDate
     eligible: int
     bred: int
     pregnant: int
@@ -43,8 +43,8 @@ class RateSummary(BaseModel):
 
 
 class ExtendedReproductionKPIsResponse(BaseModel):
-    date_from: date
-    date_to: date
+    date_from: DtDate
+    date_to: DtDate
     vwp_days: int
     calving_interval: AvgDays
     days_open: AvgDays
@@ -58,7 +58,7 @@ class ExtendedReproductionKPIsResponse(BaseModel):
 
 
 class CurvePoint(BaseModel):
-    date: date
+    date: DtDate
     dim: int
     liters: float
     sellable_liters: float
@@ -72,7 +72,7 @@ class FittedPoint(BaseModel):
 
 
 class CurvePeak(BaseModel):
-    date: date
+    date: DtDate
     dim: int
     liters: float
 
@@ -96,8 +96,8 @@ class LactationCurveResponse(BaseModel):
     lactation_id: str
     animal_id: str
     number: int
-    start_date: date
-    end_date: date | None
+    start_date: DtDate
+    end_date: DtDate | None
     status: str
     current_dim: int | None
     recorded_days: int
@@ -133,6 +133,6 @@ class LowProducerItem(BaseModel):
 
 
 class LowProducersResponse(BaseModel):
-    date: date
+    date: DtDate
     total: int  # cows in milk with enough recent data
     items: list[LowProducerItem]

@@ -38,6 +38,8 @@ from src.infrastructure.db.orm import (
     scheduled_alert_log,  # noqa: F401
     health_protocol,  # noqa: F401
     udder_test,  # noqa: F401
+    farm_cost,  # noqa: F401
+    animal_weight,  # noqa: F401
 )
 
 config = context.config

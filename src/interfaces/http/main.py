@@ -233,6 +233,9 @@ def create_app(
     from src.interfaces.http.routers import analysis as analysis_router
 
     api.include_router(analysis_router.router)
+    from src.interfaces.http.routers import farm_costs as farm_costs_router
+
+    api.include_router(farm_costs_router.router)
     api.include_router(reports.router)
     api.include_router(mobile.router)
     api.include_router(notifications.router)
