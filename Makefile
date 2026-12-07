@@ -14,7 +14,7 @@ dev: ## Start development server with hot reload
 	$(POETRY) run uvicorn $(MODULE) --reload
 
 lint: ## Run linter (ruff) on source code
-	$(POETRY) run ruff --fix --unsafe-fixes . 
+	$(POETRY) run ruff check --fix --unsafe-fixes .
 	$(POETRY) run ruff format .
 
 test: ## Run all tests with pytest
