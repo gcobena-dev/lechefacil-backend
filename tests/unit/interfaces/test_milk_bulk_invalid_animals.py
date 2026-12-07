@@ -93,3 +93,31 @@ async def test_replay_of_a_deleted_row_is_already_applied(tmp_path):
             out = await create_productions_bulk(payload, BackgroundTasks(), None, _ctx(), uow)
         assert out.items == []
         assert [s.reason for s in out.skipped] == ["already_applied"]
+
+
+async def test_single_replay_of_a_deleted_row_returns_the_original(tmp_path):
+    from fastapi import Response
+
+    from src.interfaces.http.routers.milk_productions import create_production
+    from src.interfaces.http.schemas.milk_productions import MilkProductionCreate
+
+    async with sqlite_session_factory(tmp_path / "single.db") as factory:
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            cow = make_animal(TENANT, "V-1")
+            uow.session.add(cow)
+            await uow.session.flush()
+            row = make_production(TENANT, cow.id, DAY, "4")
+            row.client_request_id = crid = uuid4()
+            row.deleted_at = datetime.now(UTC)
+            uow.session.add(row)
+            await uow.commit()
+        payload = MilkProductionCreate(
+            date=DAY, animal_id=cow.id, input_unit="l", input_quantity="6", client_request_id=crid
+        )
+        response = Response()
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            out = await create_production(payload, BackgroundTasks(), None, response, _ctx(), uow)
+        assert response.status_code == 200
+        assert out.id == row.id
+        async with SQLAlchemyUnitOfWork(factory) as uow:
+            assert await uow.milk_productions.get(TENANT, row.id) is None  # still deleted

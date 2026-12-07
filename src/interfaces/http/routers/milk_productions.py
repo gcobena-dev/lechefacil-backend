@@ -171,9 +171,13 @@ async def create_production(
 
     # Idempotent replay: a record queued offline may already have landed and
     # only the acknowledgement got lost. Return the original rather than a twin.
+    # A replay of a record that was deleted afterwards also answers with the
+    # original (still deleted): the device's write did land, and the unique
+    # index on client_request_id covers deleted rows, so creating it again
+    # would fail.
     if payload.client_request_id is not None:
         prior = await uow.milk_productions.get_by_client_request_id(
-            context.tenant_id, payload.client_request_id
+            context.tenant_id, payload.client_request_id, include_deleted=True
         )
         if prior is not None:
             response.status_code = status.HTTP_200_OK
