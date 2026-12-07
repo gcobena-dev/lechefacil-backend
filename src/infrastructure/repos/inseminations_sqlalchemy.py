@@ -503,11 +503,36 @@ class InseminationsSQLAlchemyRepository:
         status_result = await self.session.execute(status_stmt)
         status_counts = {r.pregnancy_status: r.cnt for r in status_result.all()}
 
+        # Per cow: the outcome of her latest service in the range.
+        latest_stmt = (
+            select(
+                InseminationORM.animal_id,
+                InseminationORM.service_date,
+                InseminationORM.created_at,
+                InseminationORM.pregnancy_status,
+            )
+            .where(InseminationORM.tenant_id == tenant_id)
+            .where(InseminationORM.deleted_at.is_(None))
+            .where(InseminationORM.service_date >= date_from)
+            .where(InseminationORM.service_date <= date_to)
+        )
+        latest: dict = {}
+        for r in (await self.session.execute(latest_stmt)).all():
+            key = (r.service_date, r.created_at)
+            if r.animal_id not in latest or key > latest[r.animal_id][0]:
+                latest[r.animal_id] = (key, r.pregnancy_status)
+        animal_status_counts: dict[str, int] = {}
+        for _, status in latest.values():
+            animal_status_counts[status] = animal_status_counts.get(status, 0) + 1
+
         return {
             "cows_inseminated": row.cows_inseminated or 0,
             "total_inseminations": row.total_inseminations or 0,
             "straws_used": row.straws_used or 0,
+            # per service
             "status_counts": status_counts,
+            # per cow (latest service in the range)
+            "animal_status_counts": animal_status_counts,
         }
 
     async def get_services_distribution(

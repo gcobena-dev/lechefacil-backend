@@ -698,29 +698,40 @@ async def get_admin_overview(
 
 
 async def _compute_repro_kpis_for_range(uow, tenant_id, dt_from, dt_to) -> dict:
-    """Compute the scalar KPI numbers for a [dt_from, dt_to] window."""
+    """Compute the scalar KPI numbers for a [dt_from, dt_to] window.
+
+    - pregnant/open/pending %: per cow served in the window, by the outcome
+      of her latest service in it (pregnant cows / served cows), so a cow
+      served three times counts once;
+    - conception_rate: per service, confirmed services / services;
+    - status_breakdown: cows by that latest outcome.
+    """
     stats = await uow.inseminations.get_reproductive_stats(tenant_id, dt_from, dt_to)
     cows_inseminated = stats["cows_inseminated"]
     total_inseminations = stats["total_inseminations"]
     straws_used = stats["straws_used"]
-    sc = stats["status_counts"]
-    pregnant = sc.get("CONFIRMED", 0)
-    open_count = sc.get("OPEN", 0)
-    pending = sc.get("PENDING", 0)
-    lost = sc.get("LOST", 0)
-    total_animals = pregnant + open_count + pending + lost
+    per_service = stats["status_counts"]
+    per_cow = stats.get("animal_status_counts", per_service)
+    pregnant = per_cow.get("CONFIRMED", 0)
+    open_count = per_cow.get("OPEN", 0)
+    pending = per_cow.get("PENDING", 0)
+    lost = per_cow.get("LOST", 0)
+    cows = pregnant + open_count + pending + lost
+
+    def pct(n: int, d: int) -> float:
+        return round(n / d * 100, 1) if d else 0.0
+
     return {
         "cows_inseminated": cows_inseminated,
         "straws_used": straws_used,
         "services_per_cow": (
             round(total_inseminations / cows_inseminated, 2) if cows_inseminated else 0.0
         ),
-        "pregnant_pct": round((pregnant / total_animals) * 100, 1) if total_animals else 0.0,
-        "open_pct": round((open_count / total_animals) * 100, 1) if total_animals else 0.0,
-        "pending_pct": round((pending / total_animals) * 100, 1) if total_animals else 0.0,
-        "conception_rate": (
-            round((pregnant / total_inseminations) * 100, 1) if total_inseminations else 0.0
-        ),
+        "pregnant_pct": pct(pregnant, cows),
+        # A lost pregnancy leaves the cow open again.
+        "open_pct": pct(open_count + lost, cows),
+        "pending_pct": pct(pending, cows),
+        "conception_rate": pct(per_service.get("CONFIRMED", 0), total_inseminations),
         "_status_counts": {
             "pregnant": pregnant,
             "open": open_count,
