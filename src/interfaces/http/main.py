@@ -31,6 +31,7 @@ from src.interfaces.http.routers import (
 )
 from src.interfaces.http.routers import auth as auth_router
 from src.interfaces.http.routers import buyers as buyers_router
+from src.interfaces.http.routers import genealogy as genealogy_router
 from src.interfaces.http.routers import inseminations as inseminations_router
 from src.interfaces.http.routers import milk_deliveries as deliveries_router
 from src.interfaces.http.routers import milk_prices as prices_router
@@ -236,6 +237,9 @@ def create_app(
     from src.interfaces.http.routers import farm_costs as farm_costs_router
 
     api.include_router(farm_costs_router.router)
+    from src.interfaces.http.routers import grazing as grazing_router
+
+    api.include_router(grazing_router.router)
     from src.interfaces.http.routers import weights as weights_router
 
     api.include_router(weights_router.router)
@@ -243,6 +247,7 @@ def create_app(
     api.include_router(reports.router)
     api.include_router(mobile.router)
     api.include_router(notifications.router)
+    api.include_router(genealogy_router.router)
     api.include_router(sire_catalog_router.router)
     api.include_router(semen_inventory_router.router)
     api.include_router(inseminations_router.router)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 
 from src.application.errors import AuthError
 from src.infrastructure.auth.context import AuthContext
@@ -106,8 +106,8 @@ async def websocket_endpoint(
 @router.get("", response_model=NotificationListResponse)
 async def list_notifications(
     unread_only: bool = False,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     context: AuthContext = Depends(get_auth_context),
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
 ) -> NotificationListResponse:

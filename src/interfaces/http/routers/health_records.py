@@ -163,8 +163,8 @@ async def create_health_record_endpoint(
 @router.get("", response_model=HealthRecordListResponse)
 async def list_health_records_endpoint(
     animal_id: UUID,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):

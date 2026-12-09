@@ -679,6 +679,17 @@ class InseminationsSQLAlchemyRepository:
         result = await self.session.execute(stmt)
         return [row[0] for row in result.all()]
 
+    async def list_outcomes(self, tenant_id: UUID) -> list[tuple]:
+        """Every service with its result: (animal_id, sire_catalog_id, service_date,
+        pregnancy_status), for herd-wide comparisons."""
+        stmt = select(
+            InseminationORM.animal_id,
+            InseminationORM.sire_catalog_id,
+            InseminationORM.service_date,
+            InseminationORM.pregnancy_status,
+        ).where(InseminationORM.tenant_id == tenant_id, InseminationORM.deleted_at.is_(None))
+        return [tuple(r) for r in (await self.session.execute(stmt)).all()]
+
     async def delete(self, insemination: Insemination) -> None:
         orm = await self.session.get(InseminationORM, insemination.id)
         if orm:

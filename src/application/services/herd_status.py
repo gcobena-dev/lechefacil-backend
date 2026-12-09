@@ -9,7 +9,8 @@ Rules of `repro_status` (first match wins), on day D:
 
 1. DESCARTE: the animal left the herd (status SOLD / DEAD / CULLED or a
    disposition date) or is marked for cull (a label "descarte", any case).
-2. Males have no reproductive status (None).
+2. Males have no reproductive status (None). Sex not recorded counts as female
+   when the status is one only a female can have (LACTATING, HEIFER, ...).
 3. The *current service* is the latest insemination with service date <= D,
    unless the cow calved after it (that calving closed its cycle).
    The cow is *pregnant* when that service is CONFIRMED, or when her status is
@@ -28,7 +29,8 @@ Derived dates:
 - `days_in_milk` = D - start of the open lactation (None when dry or unknown).
 - `expected_calving_date` = the service's expected calving date (or service +
   283 days) for a pregnant cow whose pregnancy comes from a recorded service.
-- `dry_off_date` = expected calving - 60 days (pregnant cows only).
+- `dry_off_date` = expected calving - 60 days (pregnant cows that have calved;
+  a heifer has never been milked).
 - `next_heat_date` = service + 21 days while the service is PENDING.
 """
 
@@ -69,6 +71,7 @@ REPRO_STATUSES = (
 PREGNANT_STATUS_CODES = frozenset({"PREGNANT_DRY", "PREGNANT_HEIFER"})
 CALVED_STATUS_CODES = frozenset({"LACTATING", "DRY", "PREGNANT_DRY"})
 DRY_STATUS_CODES = frozenset({"DRY", "PREGNANT_DRY"})
+FEMALE_STATUS_CODES = frozenset({"LACTATING", "DRY", "PREGNANT_DRY", "HEIFER", "PREGNANT_HEIFER"})
 CULL_LABELS = frozenset({"descarte", "para descarte"})
 
 FRESH_DAYS = 21
@@ -148,7 +151,8 @@ def derive_herd_status(
     ):
         result.repro_status = ReproStatus.DESCARTE
         return result
-    if (sex or "").upper() != "FEMALE":
+    # Sex not recorded: a status only a female can have says it.
+    if (sex or "").upper() != "FEMALE" and not (sex is None and status_code in FEMALE_STATUS_CODES):
         return result
 
     # A calving after the service closes that cycle: she is open again.
@@ -179,6 +183,8 @@ def derive_herd_status(
 
     calved = last_lac is not None or status_code in CALVED_STATUS_CODES
     if not calved:
+        # A heifer has never been milked: there is nothing to dry off.
+        result.dry_off_date = None
         if pregnant:
             result.repro_status = ReproStatus.PRENADA
         elif pending:

@@ -12,6 +12,7 @@ from src.infrastructure.reports.pdf_generator import PDFGenerator
 from src.infrastructure.reports.report_service import ReportService
 from src.interfaces.http.deps import get_auth_context, get_uow
 from src.interfaces.http.exports import (
+    animals_report_sheets,
     financial_report_sheets,
     health_report_sheets,
     margin_report_sheets,
@@ -195,7 +196,11 @@ async def generate_production_report(
         storage_svc = getattr(getattr(request.app, "state", None), "storage_service", None)
         if payload.format == "xlsx":
             report = await report_service.generate_production_report(
-                context.tenant_id, _as_json(payload), uow, storage_service=None
+                context.tenant_id,
+                _as_json(payload),
+                uow,
+                storage_service=None,
+                include_money=context.role.can_see_money(),
             )
             return xlsx_response(
                 f"produccion_{payload.date_from}_{payload.date_to}",
@@ -204,7 +209,11 @@ async def generate_production_report(
                 ),
             )
         return await report_service.generate_production_report(
-            context.tenant_id, payload, uow, storage_service=storage_svc
+            context.tenant_id,
+            payload,
+            uow,
+            storage_service=storage_svc,
+            include_money=context.role.can_see_money(),
         )
 
 
@@ -215,6 +224,8 @@ async def generate_financial_report(
     uow=Depends(get_uow),
 ) -> ReportResponse:
     """Generate financial report"""
+    if not context.role.can_see_money():
+        raise PermissionDenied("Role not allowed to see financial data")
     if not context.role.can_read():
         raise PermissionDenied("Role not allowed to generate reports")
 
@@ -254,13 +265,6 @@ async def generate_animals_report(
     """Generate animals report"""
     if not context.role.can_read():
         raise PermissionDenied("Role not allowed to generate reports")
-    if request.format == "xlsx":
-        from src.application.errors import ValidationError
-
-        raise ValidationError(
-            "The animals report has no Excel format (use GET /animals?format=xlsx)"
-        )
-
     # Validate date range
     if request.date_from > request.date_to:
         from src.application.errors import ValidationError
@@ -275,6 +279,14 @@ async def generate_animals_report(
         raise ValidationError("Date range cannot exceed 365 days")
 
     async with uow:
+        if request.format == "xlsx":
+            report = await report_service.generate_animals_report(
+                context.tenant_id, _as_json(request), uow
+            )
+            return xlsx_response(
+                f"animales_{request.date_from}_{request.date_to}",
+                animals_report_sheets(report.data),
+            )
         return await report_service.generate_animals_report(context.tenant_id, request, uow)
 
 

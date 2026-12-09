@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from src.application.errors import PermissionDenied
 from src.domain.value_objects.owner_type import OwnerType
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
@@ -191,7 +192,11 @@ async def get_daily_kpis(
         liters_vs_yesterday=trend_vs_yesterday(
             total_liters, yesterday_liters, none_if_no_base=True
         ),
-        revenue_vs_yesterday=trend_vs_yesterday(total_revenue, yesterday_revenue),
+        revenue_vs_yesterday=(
+            trend_vs_yesterday(total_revenue, yesterday_revenue)
+            if context.role.can_see_money()
+            else None
+        ),
         average_vs_yesterday=trend_vs_yesterday(average_per_animal, yesterday_avg),
     )
 
@@ -203,7 +208,8 @@ async def get_daily_kpis(
         total_liters=quant(total_liters),
         discarded_liters=quant(discarded),
         sellable_liters=quant(total_liters - discarded),
-        total_revenue=quant(total_revenue),
+        # Income only for the roles that may see money
+        total_revenue=quant(total_revenue) if context.role.can_see_money() else None,
         average_per_animal=quant(average_per_animal),
         active_animals_count=active_animals_count,
         milked_today_count=milked_today,
@@ -594,6 +600,8 @@ async def get_admin_overview(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AdminOverviewResponse:
+    if not context.role.can_see_money():
+        raise PermissionDenied("Role not allowed to see financial data")
     from datetime import timedelta
     from decimal import Decimal
 

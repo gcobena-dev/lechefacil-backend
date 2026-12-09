@@ -82,7 +82,9 @@ class ReportService:
 
                 filtered_animals.append(animal.id)
 
-            return filtered_animals if filtered_animals else None
+            # An empty list means "no animal matches": the report must come out
+            # empty, not fall back to the whole farm (None = no filter at all)
+            return filtered_animals
 
         return None
 
@@ -92,25 +94,29 @@ class ReportService:
         request: ReportRequest,
         uow: UnitOfWork,
         storage_service=None,
+        include_money: bool = True,
     ) -> ReportResponse:
-        """Generate production report"""
+        """Generate production report.
+
+        include_money=False leaves out every money figure (roles that may not
+        see the farm's income: workers and vets).
+        """
         report_id = str(uuid.uuid4())
 
         # Get filtered animal IDs
         animal_ids = await self._get_filtered_animal_ids(tenant_id, request, uow)
 
         # Get production data - if specific animals requested, process multiple queries
-        if animal_ids:
-            all_productions = []
-            for animal_id in animal_ids:
-                animal_productions = await uow.milk_productions.list(
-                    tenant_id,
-                    date_from=request.date_from,
-                    date_to=request.date_to,
-                    animal_id=animal_id,
+        if animal_ids is not None:
+            # One query for the range, then keep the chosen animals (was one query per animal)
+            wanted = set(animal_ids)
+            productions = [
+                p
+                for p in await uow.milk_productions.list(
+                    tenant_id, date_from=request.date_from, date_to=request.date_to, animal_id=None
                 )
-                all_productions.extend(animal_productions)
-            productions = all_productions
+                if p.animal_id in wanted
+            ]
         else:
             # Get all productions
             productions = await uow.milk_productions.list(
@@ -154,6 +160,9 @@ class ReportService:
             total_liters_produced / total_records if total_records > 0 else Decimal("0")
         )
 
+        # Per cow and day: what a small farm compares from one period to the next
+        cow_days, avg_milking_cows, avg_per_cow_day = self._cow_day_stats(productions)
+
         # Calculate difference (milk retained/lost)
         retention_difference = total_liters_produced - total_liters_delivered
         retention_percentage = (
@@ -168,7 +177,7 @@ class ReportService:
 
         # Get animals data for top producers (apply animal filters if any)
         animals = await uow.animals.list(tenant_id)
-        if animal_ids:
+        if animal_ids is not None:
             animals = [a for a in animals if a.id in animal_ids]
         animals_dict = {a.id: a for a in animals}
         # Map of primary photo urls per animal and full photo list
@@ -348,12 +357,21 @@ class ReportService:
                     "retention_percentage": float(retention_percentage),
                     "total_records": total_records,
                     "avg_per_record": float(avg_per_record),
+                    "delivery_revenue": float(total_revenue),
+                    "cow_days": cow_days,
+                    "avg_milking_cows": float(avg_milking_cows),
+                    "avg_per_cow_day": float(avg_per_cow_day),
                     "period_from": request.date_from.isoformat(),
                     "period_to": request.date_to.isoformat(),
                     "period_days": period_days_inclusive,
                 },
                 "period_production_data": {k: float(v) for k, v in period_production_data.items()},
                 "period_delivery_data": {k: float(v) for k, v in period_delivery_data.items()},
+                # What the buyers paid, per period (same figure as the financial report)
+                "period_delivery_revenue": {
+                    k: float(v)
+                    for k, v in self._group_financial_by_period(deliveries, request.period).items()
+                },
                 "top_producers": [
                     {
                         "animal_name": tp["animal_name"],
@@ -369,6 +387,9 @@ class ReportService:
                 "animals": animal_info,
                 "chart_suggestions": chart_suggestions,
             }
+            if not include_money:
+                data["summary"].pop("delivery_revenue")
+                data.pop("period_delivery_revenue")
             # Normalize floats to 2 decimals across data
             data = ReportService._round_floats(data, 2)
             return ReportResponse(
@@ -397,9 +418,9 @@ class ReportService:
             "discarded_withdrawal_liters": Decimal(str(discarded_withdrawal)),
             "total_liters_delivered": total_liters_delivered,
             "retention_difference": retention_difference,
-            "total_revenue": total_revenue,
-            "total_records": total_records,
-            "avg_per_record": avg_per_record,
+            **({"total_revenue": total_revenue} if include_money else {}),
+            "avg_milking_cows": avg_milking_cows,
+            "avg_per_cow_day": avg_per_cow_day,
             "period_days": (request.date_to - request.date_from).days + 1,
         }
         elements.extend(self.pdf_generator.create_kpi_section("Resumen Ejecutivo", kpis))
@@ -527,6 +548,11 @@ class ReportService:
             except Exception:
                 unit_price = 0.0
                 currency_label = "USD"
+            if not include_money:
+                unit_price = 0.0
+
+            def money_line(value: float) -> str:
+                return f"<br/>{value:,.2f} {currency_label}" if unit_price > 0 else ""
 
             # Chunk columns to simulate tabs if many animals (target 6 per section on PDF)
             chunk_size = 6
@@ -570,8 +596,7 @@ class ReportService:
                         {
                             "date_label": date_key,
                             "cells": cells,
-                            "summary": f"{row_total:.2f}L<br/>"
-                            f"{revenue_value:,.2f} {currency_label}",
+                            "summary": f"{row_total:.2f}L{money_line(revenue_value)}",
                         }
                     )
 
@@ -592,8 +617,7 @@ class ReportService:
                         {
                             "date_label": "Totales",
                             "cells": total_cells,
-                            "summary": f"{total_liters_all:.2f}L<br/>"
-                            f"{total_revenue_all:,.2f} {currency_label}",
+                            "summary": f"{total_liters_all:.2f}L{money_line(total_revenue_all)}",
                             "is_total": True,
                         }
                     )
@@ -609,7 +633,7 @@ class ReportService:
                         )
                     )
             # Add summary section if more than one chunk/section
-            if len(headers_chunks) > 1 and totals_by_date:
+            if len(headers_chunks) > 1 and totals_by_date and unit_price > 0:
                 # Build per-day rows
                 summary_rows = [
                     {
@@ -886,7 +910,7 @@ class ReportService:
         animal_ids = await self._get_filtered_animal_ids(tenant_id, request, uow)
 
         # Get animals data with filters
-        if animal_ids:
+        if animal_ids is not None:
             # Filter specific animals
             all_animals = await uow.animals.list(tenant_id)
             animals = [a for a in all_animals if a.id in animal_ids]
@@ -934,17 +958,16 @@ class ReportService:
             animals = active_animals + inactive_animals  # Include all animals
 
         # Get production data for performance analysis
-        if animal_ids:
-            all_productions = []
-            for animal_id in animal_ids:
-                animal_productions = await uow.milk_productions.list(
-                    tenant_id,
-                    date_from=request.date_from,
-                    date_to=request.date_to,
-                    animal_id=animal_id,
+        if animal_ids is not None:
+            # One query for the range, then keep the chosen animals (was one query per animal)
+            wanted = set(animal_ids)
+            productions = [
+                p
+                for p in await uow.milk_productions.list(
+                    tenant_id, date_from=request.date_from, date_to=request.date_to, animal_id=None
                 )
-                all_productions.extend(animal_productions)
-            productions = all_productions
+                if p.animal_id in wanted
+            ]
         else:
             productions = await uow.milk_productions.list(
                 tenant_id, date_from=request.date_from, date_to=request.date_to, animal_id=None
@@ -952,6 +975,7 @@ class ReportService:
 
         # Calculate animal performance
         animal_performance = {}
+        milked_on: dict = {}
         for prod in productions:
             if prod.animal_id:
                 if prod.animal_id not in animal_performance:
@@ -962,18 +986,29 @@ class ReportService:
                     }
                 animal_performance[prod.animal_id]["total_liters"] += prod.volume_l
                 animal_performance[prod.animal_id]["records_count"] += 1
+                if prod.volume_l:
+                    milked_on.setdefault(prod.animal_id, set()).add(prod.date)
 
         # Calculate averages
-        for _, perf in animal_performance.items():
+        for animal_id, perf in animal_performance.items():
             if perf["records_count"] > 0:
                 perf["avg_per_record"] = perf["total_liters"] / perf["records_count"]
+            days = len(milked_on.get(animal_id, ()))
+            perf["milking_days"] = days
+            perf["avg_per_day"] = perf["total_liters"] / days if days else Decimal("0")
 
         # Create detailed animal list
         animal_details = []
         for animal in animals:
             perf = animal_performance.get(
                 animal.id,
-                {"total_liters": Decimal("0"), "records_count": 0, "avg_per_record": Decimal("0")},
+                {
+                    "total_liters": Decimal("0"),
+                    "records_count": 0,
+                    "avg_per_record": Decimal("0"),
+                    "milking_days": 0,
+                    "avg_per_day": Decimal("0"),
+                },
             )
 
             # Resolve status name and code from status_id if present
@@ -992,18 +1027,26 @@ class ReportService:
                     "total_liters": perf["total_liters"],
                     "records_count": perf["records_count"],
                     "avg_per_record": perf["avg_per_record"],
+                    "milking_days": perf["milking_days"],
+                    "avg_per_day": perf["avg_per_day"],
                 }
             )
 
         # Sort by performance
         animal_details.sort(key=lambda x: x["total_liters"], reverse=True)
 
+        milking = [d for d in animal_details if d["milking_days"]]
+        cow_days = sum(d["milking_days"] for d in milking)
+        milked_liters = sum((d["total_liters"] for d in milking), Decimal("0"))
         if request.format == "json":
             data = {
                 "summary": {
-                    "total_animals": len(animals),
+                    # Counts always add up: total = in the herd + gone (sold, dead, culled)
+                    "total_animals": len(active_animals) + len(inactive_animals),
                     "active_animals": len(active_animals),
                     "inactive_animals": len(inactive_animals),
+                    "milking_animals": len(milking),
+                    "avg_per_cow_day": float(milked_liters / cow_days) if cow_days else 0.0,
                     "period_from": request.date_from.isoformat(),
                     "period_to": request.date_to.isoformat(),
                 },
@@ -1016,6 +1059,8 @@ class ReportService:
                         "total_liters": float(ad["total_liters"]),
                         "records_count": ad["records_count"],
                         "avg_per_record": float(ad["avg_per_record"]),
+                        "milking_days": ad["milking_days"],
+                        "avg_per_day": float(ad["avg_per_day"]),
                     }
                     for ad in animal_details
                 ],
@@ -1043,15 +1088,15 @@ class ReportService:
 
         # Summary KPIs
         kpis = {
-            "total_animals": len(animals),
             "active_animals": len(active_animals),
             "inactive_animals": len(inactive_animals),
-            "active_percentage": (len(active_animals) / len(animals) * 100) if animals else 0,
+            "milking_animals": len(milking),
+            "avg_per_cow_day": (milked_liters / cow_days) if cow_days else Decimal("0"),
         }
         elements.extend(self.pdf_generator.create_kpi_section("Resumen del Inventario", kpis))
 
         # Animals performance table
-        columns = ["Nombre", "Etiqueta", "Estado", "Total Litros", "Registros", "Prom/Registro"]
+        columns = ["Nombre", "Etiqueta", "Estado", "Total Litros", "Días Ordeño", "Litros/Día"]
         table_data = []
         for animal in animal_details:
             table_data.append(
@@ -1060,8 +1105,8 @@ class ReportService:
                     "etiqueta": animal["tag"],
                     "estado": animal["status"],
                     "total_litros": animal["total_liters"],
-                    "registros": animal["records_count"],
-                    "prom/registro": animal["avg_per_record"],
+                    "días_ordeño": animal["milking_days"],
+                    "litros/día": animal["avg_per_day"],
                 }
             )
 
@@ -1081,6 +1126,20 @@ class ReportService:
             content=pdf_content,
             file_name=f"animales_{request.date_from}_{request.date_to}.pdf",
         )
+
+    @staticmethod
+    def _cow_day_stats(productions: list) -> tuple[int, Decimal, Decimal]:
+        """(cow-days milked, average cows milked per day, liters per cow per day)."""
+        liters: dict[tuple, Decimal] = {}
+        for p in productions:
+            if p.animal_id and p.volume_l:
+                key = (p.animal_id, p.date)
+                liters[key] = liters.get(key, Decimal("0")) + p.volume_l
+        cow_days = len(liters)
+        days = len({d for _, d in liters})
+        if not cow_days:
+            return 0, Decimal("0"), Decimal("0")
+        return cow_days, Decimal(cow_days) / days, sum(liters.values()) / cow_days
 
     def _group_by_period(self, productions: list, period: str) -> dict[str, Decimal]:
         """Group production data by period"""

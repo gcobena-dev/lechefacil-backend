@@ -97,6 +97,7 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         batch_id: UUID | None = None,
         fecha: str | None = None,
         record_date: date | None = None,
+        date_from: date | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[ScaleDeviceRecord]:
@@ -112,6 +113,8 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
             conds.append(ScaleDeviceRecordORM.fecha == fecha)
         if record_date is not None:
             conds.append(ScaleDeviceRecordORM.record_date == record_date)
+        if date_from is not None:
+            conds.append(ScaleDeviceRecordORM.record_date >= date_from)
         result = await self.session.execute(
             select(ScaleDeviceRecordORM)
             .where(and_(*conds))
@@ -130,6 +133,7 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
         batch_id: UUID | None = None,
         fecha: str | None = None,
         record_date: date | None = None,
+        date_from: date | None = None,
     ) -> int:
         conds = [
             ScaleDeviceRecordORM.tenant_id == tenant_id,
@@ -143,6 +147,8 @@ class ScaleDeviceRecordsSQLAlchemyRepository:
             conds.append(ScaleDeviceRecordORM.fecha == fecha)
         if record_date is not None:
             conds.append(ScaleDeviceRecordORM.record_date == record_date)
+        if date_from is not None:
+            conds.append(ScaleDeviceRecordORM.record_date >= date_from)
         result = await self.session.execute(
             select(func.count()).select_from(ScaleDeviceRecordORM).where(and_(*conds))
         )

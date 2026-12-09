@@ -16,6 +16,7 @@ from fastapi import (
     status,
 )
 
+from src.application.errors import PermissionDenied
 from src.application.events.dispatcher import dispatch_events
 from src.application.services.herd_status import load_herd_status
 from src.application.use_cases.animals import (
@@ -719,6 +720,8 @@ async def animal_value_for_date(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalValueResponse:
+    if not context.role.can_see_money():
+        raise PermissionDenied("Role not allowed to see financial data")
     the_date = DtDate.fromisoformat(date)
     prods = await uow.milk_productions.list(
         context.tenant_id, date_from=the_date, date_to=the_date, animal_id=animal_id
@@ -775,6 +778,8 @@ async def presign_photo_upload(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> PresignUploadResponse:
+    if not context.role.can_update():
+        raise PermissionDenied("Role not allowed to upload photos")
     import uuid
 
     # Generate unique file ID for the upload

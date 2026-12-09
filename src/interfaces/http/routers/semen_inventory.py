@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from src.application.errors import PermissionDenied
 from src.application.use_cases.reproduction import (
     add_semen_stock,
     list_semen_stock,
@@ -28,6 +29,8 @@ async def add_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_manage_sires():
+        raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = add_semen_stock.AddSemenStockInput(
         sire_catalog_id=payload.sire_catalog_id,
         initial_quantity=payload.initial_quantity,
@@ -50,8 +53,8 @@ async def add_semen_stock_endpoint(
 async def list_semen_stock_endpoint(
     sire_catalog_id: UUID | None = None,
     in_stock_only: bool = False,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
@@ -103,6 +106,8 @@ async def update_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_manage_sires():
+        raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = update_semen_stock.UpdateSemenStockInput(
         stock_id=stock_id,
         **payload.model_dump(exclude_unset=True),
@@ -119,6 +124,8 @@ async def delete_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_delete():
+        raise PermissionDenied("Only admins can delete sires or semen stock")
     await update_semen_stock.delete(uow, context.tenant_id, stock_id)
     await uow.commit()
 

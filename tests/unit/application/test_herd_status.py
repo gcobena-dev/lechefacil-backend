@@ -53,7 +53,8 @@ def test_heifer_never_calved_is_novilla_then_servida_then_prenada():
     pregnant = derive(status_code="HEIFER", service=svc(100, "CONFIRMED"))
     assert pregnant.repro_status == ReproStatus.PRENADA
     assert pregnant.expected_calving_date == D - timedelta(days=100) + timedelta(days=283)
-    assert pregnant.dry_off_date == pregnant.expected_calving_date - timedelta(days=60)
+    # Never milked: no dry-off date for a heifer.
+    assert pregnant.dry_off_date is None
     # Bred by natural service: pregnant by status, no dates.
     by_status = derive(status_code="PREGNANT_HEIFER")
     assert by_status.repro_status == ReproStatus.PRENADA
@@ -111,6 +112,13 @@ def test_descarte_and_males():
     assert derive(disposition_at=datetime.now(UTC)).repro_status == ReproStatus.DESCARTE
     assert derive(labels=["Descarte"]).repro_status == ReproStatus.DESCARTE
     assert derive(sex="MALE", status_code="BULL").repro_status is None
+
+
+def test_sex_not_recorded_follows_a_female_only_status():
+    assert derive(sex=None, status_code="PREGNANT_HEIFER").repro_status == ReproStatus.PRENADA
+    assert derive(sex=None, status_code="HEIFER").repro_status == ReproStatus.NOVILLA
+    assert derive(sex=None, status_code="CALF").repro_status is None
+    assert derive(sex=None, status_code="BULL").repro_status is None
 
 
 def test_lactations_after_the_date_are_ignored():

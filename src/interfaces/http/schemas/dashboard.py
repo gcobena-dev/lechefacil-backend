@@ -11,7 +11,8 @@ from pydantic import BaseModel
 class DailyKPIsTrends(BaseModel):
     #: null when there was no milk the day before (no meaningful percentage).
     liters_vs_yesterday: str | None
-    revenue_vs_yesterday: str
+    #: null for roles that may not see money.
+    revenue_vs_yesterday: str | None = None
     average_vs_yesterday: str
 
 
@@ -23,8 +24,8 @@ class DailyKPIsResponse(BaseModel):
     discarded_liters: Decimal = Decimal("0")
     #: total_liters - discarded_liters
     sellable_liters: Decimal = Decimal("0")
-    #: Value of the sellable liters.
-    total_revenue: Decimal
+    #: Value of the sellable liters; null for roles that may not see money.
+    total_revenue: Decimal | None = None
     average_per_animal: Decimal
     #: Animals in the herd (not sold, dead or culled).
     active_animals_count: int

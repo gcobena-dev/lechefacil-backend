@@ -478,6 +478,37 @@ class AnimalsSQLAlchemyRepository(AnimalRepository):
             return False
         return bool(result.rowcount)
 
+    async def list_all(self, tenant_id: UUID) -> list[Animal]:
+        """Every not-deleted animal, sold and dead ones included (herd-wide comparisons)."""
+        stmt = select(AnimalORM).where(
+            AnimalORM.tenant_id == tenant_id, AnimalORM.deleted_at.is_(None)
+        )
+        return [self._to_domain(o) for o in (await self.session.execute(stmt)).scalars().all()]
+
+    async def list_offspring(
+        self,
+        tenant_id: UUID,
+        *,
+        parent_ids: list[UUID] | None = None,
+        sire_catalog_ids: list[UUID] | None = None,
+    ) -> list[Animal]:
+        """Not-deleted animals whose dam or sire is one of `parent_ids`, or whose
+        sire is one of the catalog bulls `sire_catalog_ids`; oldest first."""
+        conds = []
+        if parent_ids:
+            conds += [AnimalORM.dam_id.in_(parent_ids), AnimalORM.sire_id.in_(parent_ids)]
+        if sire_catalog_ids:
+            conds.append(AnimalORM.sire_catalog_id.in_(sire_catalog_ids))
+        if not conds:
+            return []
+        stmt = (
+            select(AnimalORM)
+            .where(AnimalORM.tenant_id == tenant_id, AnimalORM.deleted_at.is_(None))
+            .where(or_(*conds))
+            .order_by(AnimalORM.birth_date.asc().nulls_last(), AnimalORM.tag)
+        )
+        return [self._to_domain(o) for o in (await self.session.execute(stmt)).scalars().all()]
+
     async def count_offspring(self, tenant_id: UUID, animal_id: UUID) -> int:
         stmt = select(func.count(AnimalORM.id)).where(
             AnimalORM.tenant_id == tenant_id,

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from src.application.errors import PermissionDenied
 from src.application.use_cases.reproduction import (
     create_sire,
     delete_sire,
@@ -36,6 +37,8 @@ async def create_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_manage_sires():
+        raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = create_sire.CreateSireInput(
         name=payload.name,
         short_code=payload.short_code,
@@ -55,8 +58,8 @@ async def create_sire_endpoint(
 async def list_sires_endpoint(
     active_only: bool = True,
     search: str | None = None,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
@@ -131,6 +134,8 @@ async def import_from_herd_endpoint(
     uow=Depends(get_uow),
 ):
     """Add herd bulls to the catalog, named after the animal and linked to it."""
+    if not context.role.can_manage_sires():
+        raise PermissionDenied("Role not allowed to manage sires or semen stock")
     created = await herd_sires.import_from_herd(uow, context.tenant_id, payload.animal_ids)
     await uow.commit()
     return created
@@ -155,6 +160,8 @@ async def update_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_manage_sires():
+        raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = update_sire.UpdateSireInput(
         sire_id=sire_id,
         **payload.model_dump(exclude_unset=True),
@@ -171,6 +178,8 @@ async def delete_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_delete():
+        raise PermissionDenied("Only admins can delete sires or semen stock")
     await delete_sire.execute(uow, context.tenant_id, sire_id)
     await uow.commit()
 

@@ -41,6 +41,7 @@ from src.infrastructure.db.orm import (
     udder_test,  # noqa: F401
     farm_cost,  # noqa: F401
     animal_weight,  # noqa: F401
+    grazing,  # noqa: F401
 )
 
 config = context.config

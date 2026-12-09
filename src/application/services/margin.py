@@ -7,7 +7,9 @@ Per calendar month of [date_from, date_to]:
   of the sellable milk produced (`"production_estimate"`, milk in withdrawal
   left out).
 - liters = delivered liters, or sellable liters produced for the fallback.
-- feed cost = costs of category ALIMENTO; other costs = the rest (by category).
+- feed cost = costs of category ALIMENTO; other costs = the rest (by category),
+  potreraje included: its share of each month is accrued live from the grazing
+  contracts (services/grazing.py), never stored as an expense.
 - IOFC = income - feed cost; margin = income - all costs.
 - IOFC per liter = IOFC / liters.
 - milking cow-days = sum over the days of the month of the cows with milk
@@ -28,6 +30,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from src.domain.models.farm_cost import COST_CATEGORIES, FEED_CATEGORY
+from src.domain.models.grazing import GRAZING_CATEGORY
+
+# Expenses recorded one by one, plus potreraje accrued from its contracts.
+MARGIN_CATEGORIES = (*COST_CATEGORIES, GRAZING_CATEGORY)
 
 ZERO = Decimal("0")
 
@@ -58,7 +64,7 @@ class MarginLine:
     quality_adjustment: Decimal = ZERO
     liters: Decimal = ZERO
     costs_by_category: dict[str, Decimal] = field(
-        default_factory=lambda: {c: ZERO for c in COST_CATEGORIES}
+        default_factory=lambda: {c: ZERO for c in MARGIN_CATEGORIES}
     )
     milking_cow_days: int = 0
     lots: list[MarginLine] = field(default_factory=list)
@@ -282,7 +288,12 @@ async def load_margin(uow, tenant_id: UUID, date_from: date, date_to: date) -> d
                 quality_adjustment=q.total,
             )
         )
+    from src.application.services.grazing import accrued_costs
+
     costs, _, _ = await uow.farm_costs.list(tenant_id, date_from=date_from, date_to=date_to)
+    contracts = await uow.grazing.list_contracts(tenant_id, date_from=date_from, date_to=date_to)
+    stays = await uow.grazing.list_stays(tenant_id, [c.id for c in contracts])
+    costs = [*costs, *accrued_costs(contracts, stays, date_from, date_to)]
     lots = await uow.lots.list_for_tenant(tenant_id)
     animal_ids = {p.animal_id for p in productions if p.animal_id}
     animals = await uow.animals.get_many(tenant_id, animal_ids) if animal_ids else {}

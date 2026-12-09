@@ -113,6 +113,11 @@ class PDFGenerator:
             "total_records": "Registros totales",
             "avg_per_record": "Promedio por registro",
             "period_days": "Días del período",
+            "avg_milking_cows": "Vacas en ordeño (promedio)",
+            "avg_per_cow_day": "Litros por vaca al día",
+            "milking_animals": "Vacas con ordeño en el período",
+            "active_animals": "En el hato",
+            "inactive_animals": "Vendidos, muertos o descartados",
             # Financial
             "total_revenue": "Ingresos totales",
             "production_revenue": "Ingresos por producción",

@@ -164,6 +164,7 @@ async def list_device_records(
     status: str | None = Query(None, description="pending|imported|rejected"),
     batch_id: UUID | None = Query(None),
     fecha: str | None = Query(None, description="Filter by date (YYYY-MM-DD)"),
+    date_from: str | None = Query(None, description="Records dated on or after (YYYY-MM-DD)"),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     context: AuthContext = Depends(get_auth_context),
@@ -178,9 +179,15 @@ async def list_device_records(
 
     # `fecha` comes as YYYY-MM-DD and is matched against the real date column.
     record_date = date_type.fromisoformat(fecha) if fecha else None
+    since = date_type.fromisoformat(date_from) if date_from else None
 
     total = await uow.scale_device_records.count_for_device(
-        context.tenant_id, device_id, status=status, batch_id=batch_id, record_date=record_date
+        context.tenant_id,
+        device_id,
+        status=status,
+        batch_id=batch_id,
+        record_date=record_date,
+        date_from=since,
     )
     items = await uow.scale_device_records.list_for_device(
         context.tenant_id,
@@ -188,6 +195,7 @@ async def list_device_records(
         status=status,
         batch_id=batch_id,
         record_date=record_date,
+        date_from=since,
         limit=limit,
         offset=offset,
     )

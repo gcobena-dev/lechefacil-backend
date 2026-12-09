@@ -60,6 +60,18 @@ class Role(str, Enum):
         """Farm costs and the margin report."""
         return self in {Role.ADMIN, Role.MANAGER}
 
+    def can_see_money(self) -> bool:
+        """Income, prices paid and animal value: the farm's money."""
+        return self in {Role.ADMIN, Role.MANAGER}
+
+    def can_record_reproduction(self) -> bool:
+        """Record services (inseminations) and pregnancy checks."""
+        return self in {Role.ADMIN, Role.MANAGER, Role.VETERINARIAN}
+
+    def can_manage_sires(self) -> bool:
+        """Create and edit sires and semen stock (deleting needs can_delete)."""
+        return self in {Role.ADMIN, Role.MANAGER}
+
     def can_record_weights(self) -> bool:
         """Record animal weighings."""
         return self in {Role.ADMIN, Role.MANAGER, Role.WORKER, Role.VETERINARIAN}

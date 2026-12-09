@@ -36,6 +36,8 @@ async def create_insemination_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_record_reproduction():
+        raise PermissionDenied("Role not allowed to record inseminations")
     input_data = record_insemination.RecordInseminationInput(
         animal_id=payload.animal_id,
         service_date=payload.service_date,
@@ -69,8 +71,8 @@ async def list_inseminations_endpoint(
     pregnancy_status: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     sort_by: str | None = None,
     sort_dir: str | None = None,
     context: AuthContext = Depends(get_auth_context),
@@ -287,6 +289,8 @@ async def pregnancy_check_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_record_reproduction():
+        raise PermissionDenied("Role not allowed to record pregnancy checks")
     input_data = record_pregnancy_check.RecordPregnancyCheckInput(
         insemination_id=insemination_id,
         result=payload.result,

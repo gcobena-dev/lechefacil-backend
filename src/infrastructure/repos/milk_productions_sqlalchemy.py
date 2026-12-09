@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import and_, func, select, update
@@ -243,6 +244,25 @@ class MilkProductionsSQLAlchemyRepository(MilkProductionsRepository):
         )
         result = await self.session.execute(stmt)
         return int(result.rowcount or 0)
+
+    async def daily_totals(
+        self, tenant_id: UUID, date_from: date, date_to: date
+    ) -> list[tuple[UUID, date, Decimal]]:
+        """Liters per cow per day (all shifts added up) in a date range."""
+        stmt = (
+            select(
+                MilkProductionORM.animal_id,
+                MilkProductionORM.date,
+                func.sum(MilkProductionORM.volume_l),
+            )
+            .where(MilkProductionORM.tenant_id == tenant_id)
+            .where(MilkProductionORM.deleted_at.is_(None))
+            .where(MilkProductionORM.animal_id.is_not(None))
+            .where(MilkProductionORM.date >= date_from, MilkProductionORM.date <= date_to)
+            .group_by(MilkProductionORM.animal_id, MilkProductionORM.date)
+        )
+        rows = (await self.session.execute(stmt)).all()
+        return [(a, d, Decimal(str(v))) for a, d, v in rows if v is not None]
 
     async def count_for_animal(self, tenant_id: UUID, animal_id: UUID) -> int:
         stmt = (

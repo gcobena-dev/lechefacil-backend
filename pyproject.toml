@@ -43,6 +43,8 @@ ignore = ["B008", "UP042"]  # StrEnum changes str() output of the enums
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 pythonpath = ["src"]
+# Only tests/: src/ has modules named *_test.py (udder_test.py, the udder test model)
+testpaths = ["tests"]
 
 [build-system]
 requires = ["poetry-core>=1.6.0"]

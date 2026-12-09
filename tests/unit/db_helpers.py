@@ -28,6 +28,7 @@ from src.infrastructure.db.orm import (  # noqa: F401
     buyer,
     device_token,
     farm_cost,
+    grazing,
     health_protocol,
     health_record,
     insemination,

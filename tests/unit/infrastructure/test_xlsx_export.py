@@ -136,7 +136,7 @@ def test_today_financial_and_margin_sheets():
     wb = _load(build_workbook(margin_report_sheets(data)))
     rows = list(wb["Margen mensual"].iter_rows(min_row=2, values_only=True))
     assert [r[0] for r in rows] == ["Octubre 2026", "Total"]
-    assert rows[0][10] == 30.0  # IOFC
+    assert rows[0][11] == 30.0  # IOFC (after the Potreraje column)
     assert list(wb["Por lote"].iter_rows(min_row=2, values_only=True))[0][:2] == (
         "Octubre 2026",
         "Paridas",

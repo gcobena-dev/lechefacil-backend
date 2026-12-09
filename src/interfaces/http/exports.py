@@ -23,6 +23,7 @@ COST_CATEGORY_ES = {
     "VETERINARIO": "Veterinario",
     "MANO_DE_OBRA": "Mano de obra",
     "OTRO": "Otro",
+    "POTRERAJE": "Potreraje",
 }
 INCOME_SOURCE_ES = {
     "deliveries": "Entregas",
@@ -49,6 +50,13 @@ SUMMARY_LABELS = {
     "quality_adjustment": "Ajuste por calidad",
     "delivery_revenue_with_quality": "Ingresos por entregas con calidad",
     "avg_price_per_liter": "Precio promedio por litro",
+    "cow_days": "Vacas-día ordeñadas",
+    "avg_milking_cows": "Vacas en ordeño (promedio)",
+    "avg_per_cow_day": "Litros por vaca al día",
+    "total_animals": "Animales",
+    "active_animals": "En el hato",
+    "inactive_animals": "Vendidos, muertos o descartados",
+    "milking_animals": "Vacas con ordeño en el período",
 }
 
 
@@ -271,6 +279,24 @@ def financial_report_sheets(data: dict, period: str, date_from: date, date_to: d
     ]
 
 
+def animals_report_sheets(data: dict):
+    return [
+        _summary_sheet(data.get("summary", {})),
+        Sheet(
+            "Por animal",
+            [
+                Column("Arete", "tag"),
+                Column("Nombre", "name"),
+                Column("Estado", "status"),
+                Column("Litros", "total_liters", "number"),
+                Column("Días de ordeño", "milking_days", "int"),
+                Column("Litros por día", "avg_per_day", "number"),
+            ],
+            data.get("animals", []),
+        ),
+    ]
+
+
 def health_report_sheets(data: dict):
     return [
         Sheet(
@@ -346,7 +372,7 @@ def _margin_columns(first: Column) -> list[Column]:
         Column("Alimento", "feed_cost", "money"),
         *[
             Column(COST_CATEGORY_ES[c], lambda r, c=c: r["costs_by_category"].get(c), "money")
-            for c in ("VETERINARIO", "MANO_DE_OBRA", "OTRO")
+            for c in ("VETERINARIO", "MANO_DE_OBRA", "POTRERAJE", "OTRO")
         ],
         Column("Costos totales", "total_costs", "money"),
         Column("Ingreso sobre alimento (IOFC)", "iofc", "money"),

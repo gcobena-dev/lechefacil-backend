@@ -31,7 +31,7 @@ from src.interfaces.http.schemas.milk_deliveries import (
     ReconciliationRow,
     ReconciliationTotals,
 )
-from src.utils.datetime_tz import local_date
+from src.utils.datetime_tz import local_date, local_today
 
 router = APIRouter(prefix="/milk-deliveries", tags=["milk-deliveries"])
 
@@ -79,10 +79,17 @@ async def list_deliveries(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    from datetime import timedelta
     from uuid import UUID as _UUID
 
-    df = DtDate.fromisoformat(date_from) if date_from else None
-    dt = DtDate.fromisoformat(date_to) if date_to else None
+    # Always a bounded window: without dates the last 31 days, and at most a
+    # year, so a farm's whole delivery history is never sent in one answer
+    dt = DtDate.fromisoformat(date_to) if date_to else local_today()
+    df = DtDate.fromisoformat(date_from) if date_from else dt - timedelta(days=31)
+    if df > dt:
+        raise ValidationError("date_from must be before or equal to date_to")
+    if (dt - df).days > 366:
+        raise ValidationError("Date range cannot exceed 366 days")
     bid = _UUID(buyer_id) if buyer_id else None
     items = await uow.milk_deliveries.list(
         context.tenant_id,

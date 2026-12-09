@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
+from src.application.errors import PermissionDenied
 from src.application.use_cases.auth import (
     bootstrap_tenant,
     change_password,
@@ -168,6 +170,9 @@ async def register_user_endpoint(
     uow=Depends(get_uow),
     password_hasher: PasswordHasher = Depends(get_password_hasher),
 ) -> RegisterResponse:
+    # An admin creates users only in the farm they are working in
+    if payload.tenant_id != context.tenant_id:
+        raise PermissionDenied("Cannot create users in a different tenant")
     user = await register_user.execute(
         uow=uow,
         requester_role=context.role,
@@ -701,6 +706,10 @@ async def refresh_token(
 
         raise AuthError("Inactive or missing user")
     memberships = await uow.memberships.list_for_user(user_id)
+    # A renewed session is someone using the app: "Último acceso" counts it too,
+    # not only typing the password (sessions renew for months without a login)
+    await uow.users.update_last_login(user_id, datetime.now(UTC))
+    await uow.commit()
     access = jwt_service.create_access_token(subject=user_id)
     # Optionally rotate refresh
     new_refresh = jwt_service.create_refresh_token(subject=user_id)
@@ -782,13 +791,15 @@ async def self_register_endpoint(
 @router.get("/tenants/{tenant_id}/users", response_model=UsersListResponse)
 async def list_tenant_users_endpoint(
     tenant_id: str,
-    page: int = 1,
-    limit: int = 10,
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=100),
     role: str | None = None,
     search: str | None = None,
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> UsersListResponse:
+    if not context.role.can_manage_users():
+        raise PermissionDenied("Only admins can list users")
     from uuid import UUID
 
     from src.domain.value_objects.role import Role
@@ -797,8 +808,6 @@ async def list_tenant_users_endpoint(
 
     # Check if user has access to this tenant
     if context.tenant_id != tenant_uuid:
-        from src.application.errors import PermissionDenied
-
         raise PermissionDenied("Cannot access users from a different tenant")
 
     role_filter = None
