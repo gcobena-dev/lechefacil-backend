@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 #: instead of being handed a bundle they cannot run.
 MIN_NATIVE_BUILD_KEY = "minNativeBuild"
 
+#: Oldest installed bundle whose updater can take an OTA. 0.0.987 brought
+#: @capgo/capacitor-updater 8, which rejects any download without a checksum,
+#: while its JS (up to 0.0.989) never sent one: those apps fail every OTA with
+#: "Error al actualizar" and can only get out by installing the APK.
+MIN_OTA_VERSION_KEY = "minOtaVersion"
+
 
 def _parse_version(value: str) -> tuple[int, ...]:
     """Version string to a comparable tuple, tolerant of junk.
@@ -89,6 +95,14 @@ def needs_native_update(version_info: dict, native_build: int | None) -> bool:
     return native_build < required
 
 
+def cannot_take_ota(version_info: dict, current_version: str) -> bool:
+    """Whether the installed bundle is too old to download the published one."""
+    floor = version_info.get(MIN_OTA_VERSION_KEY)
+    if not floor:
+        return False
+    return _parse_version(current_version) < _parse_version(floor)
+
+
 @router.get("/check-update")
 async def check_update(
     current_version: str,
@@ -106,7 +120,9 @@ async def check_update(
     latest = version_info["version"]
 
     has_update = _parse_version(latest) > _parse_version(current_version)
-    requires_native = needs_native_update(version_info, native_build)
+    requires_native = needs_native_update(version_info, native_build) or (
+        has_update and cannot_take_ota(version_info, current_version)
+    )
 
     return {
         "hasUpdate": has_update,

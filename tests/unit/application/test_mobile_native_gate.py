@@ -8,7 +8,7 @@ what stops that from happening again.
 
 from __future__ import annotations
 
-from src.interfaces.http.routers.mobile import _parse_version, needs_native_update
+from src.interfaces.http.routers.mobile import _parse_version, cannot_take_ota, needs_native_update
 
 BUNDLE_NEEDING_NATIVE = {"version": "0.0.983", "minNativeBuild": 982}
 PURE_WEB_BUNDLE = {"version": "0.0.983"}
@@ -56,3 +56,21 @@ def test_two_part_versions_compare_against_three_part_ones():
 
 def test_an_unparseable_version_does_not_raise():
     assert _parse_version("beta") == (0, 0, 0)
+
+
+OTA_FLOOR = {"version": "0.0.990", "minOtaVersion": "0.0.990"}
+
+
+def test_a_bundle_whose_updater_sends_no_checksum_must_reinstall():
+    # 0.0.987–0.0.989 run updater 8 (checksum required) but never send one.
+    assert cannot_take_ota(OTA_FLOOR, "0.0.989") is True
+    assert cannot_take_ota(OTA_FLOOR, "0.0.987") is True
+
+
+def test_a_bundle_at_or_past_the_ota_floor_updates_normally():
+    assert cannot_take_ota(OTA_FLOOR, "0.0.990") is False
+    assert cannot_take_ota(OTA_FLOOR, "0.0.991") is False
+
+
+def test_no_ota_floor_means_everyone_can_update():
+    assert cannot_take_ota({"version": "0.0.990"}, "0.0.900") is False
