@@ -121,6 +121,8 @@ async def execute(
     in_milk_withdrawal: bool | None = None,
     include_summary: bool = False,
     repro_statuses: list[str] | None = None,
+    categories: list[str] | None = None,
+    purposes: list[str] | None = None,
     max_limit: int = 500,
 ) -> ListAnimalsResult:
     if limit <= 0 or limit > max_limit:
@@ -158,7 +160,9 @@ async def execute(
         in_milk_withdrawal=in_milk_withdrawal,
     )
 
-    live_mode = bool(repro_statuses) or (sort_by or "").lower() == "days_in_milk"
+    live_mode = (
+        bool(repro_statuses or categories or purposes) or (sort_by or "").lower() == "days_in_milk"
+    )
     if live_mode:
         # The reproductive status and days in milk are computed live, not
         # stored, so this filter/sort runs over the whole (already filtered)
@@ -172,6 +176,22 @@ async def execute(
             **filter_kwargs,
         )
         status_by_animal = await load_herd_status(uow, tenant_id, everything, local_today())
+        if categories or purposes:
+            # Category and purpose are live too (services/growth)
+            from src.application.services.growth import growth_by_animal
+
+            growth = await growth_by_animal(
+                uow, tenant_id, everything, local_today(), status_by_animal
+            )
+            wanted_cat = {c.upper() for c in categories or []}
+            wanted_purpose = {p.upper() for p in purposes or []}
+            everything = [
+                a
+                for a in everything
+                if (g := growth.get(a.id)) is not None
+                and (not wanted_cat or g.category in wanted_cat)
+                and (not wanted_purpose or g.purpose in wanted_purpose)
+            ]
         items = filter_and_sort_by_herd_status(
             everything,
             status_by_animal,

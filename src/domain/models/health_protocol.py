@@ -35,6 +35,7 @@ class HealthProtocol:
     min_age_months: int | None = None
     max_age_months: int | None = None
     withdrawal_days: int | None = None
+    meat_withdrawal_days: int | None = None
     active: bool = True
     notes: str | None = None
     deleted_at: datetime | None = None

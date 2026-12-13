@@ -10,7 +10,12 @@ Per calendar month of [date_from, date_to]:
 - feed cost = costs of category ALIMENTO; other costs = the rest (by category),
   potreraje included: its share of each month is accrued live from the grazing
   contracts (services/grazing.py), never stored as an expense.
-- IOFC = income - feed cost; margin = income - all costs.
+- IOFC = income - feed cost (milk only).
+- livestock sales = net of the sales of animals that month (after transport,
+  commission...), sales recorded one by one with a price included; livestock
+  purchases = what the animals bought cost, expenses included. Both are live
+  from the trades (services/livestock_trades.py).
+- margin = income + livestock sales - all costs - livestock purchases.
 - IOFC per liter = IOFC / liters.
 - milking cow-days = sum over the days of the month of the cows with milk
   recorded that day; IOFC per cow per day = IOFC / milking cow-days.
@@ -31,6 +36,7 @@ from uuid import UUID
 
 from src.domain.models.farm_cost import COST_CATEGORIES, FEED_CATEGORY
 from src.domain.models.grazing import GRAZING_CATEGORY
+from src.utils.datetime_tz import local_date
 
 # Expenses recorded one by one, plus potreraje accrued from its contracts.
 MARGIN_CATEGORIES = (*COST_CATEGORIES, GRAZING_CATEGORY)
@@ -67,6 +73,8 @@ class MarginLine:
         default_factory=lambda: {c: ZERO for c in MARGIN_CATEGORIES}
     )
     milking_cow_days: int = 0
+    livestock_sales: Decimal = ZERO
+    livestock_purchases: Decimal = ZERO
     lots: list[MarginLine] = field(default_factory=list)
 
     @property
@@ -87,7 +95,7 @@ class MarginLine:
 
     @property
     def margin(self) -> Decimal:
-        return self.income - self.total_costs
+        return self.income + self.livestock_sales - self.total_costs - self.livestock_purchases
 
     @property
     def iofc_per_liter(self) -> Decimal | None:
@@ -145,7 +153,9 @@ def compute_margin(
     costs: Iterable,
     lot_of_animal: dict[UUID, UUID | None],
     lot_names: dict[UUID, str],
+    livestock: Iterable[tuple[date, str, Decimal]] = (),
 ) -> tuple[list[MarginLine], MarginLine]:
+    """`livestock`: (day, "SALE" | "PURCHASE", net) of each trade."""
     months = {k: MarginLine(key=k, label=month_label(k)) for k in _months(date_from, date_to)}
     produced = [p for p in produced if date_from <= p.day <= date_to]
     delivered = [d for d in delivered if date_from <= d.day <= date_to]
@@ -169,6 +179,15 @@ def compute_margin(
             line.income = sum((p.sellable_amount for p in prods), ZERO)
             line.liters = sum((p.sellable_liters for p in prods), ZERO)
         line.milking_cow_days = len({(p.day, p.animal_id) for p in prods if p.liters > 0})
+
+    for day, kind, net in livestock:
+        if not (date_from <= day <= date_to):
+            continue
+        line = months[month_key(day)]
+        if kind == "SALE":
+            line.livestock_sales += net
+        else:
+            line.livestock_purchases += net
 
     lot_lines: dict[tuple[str, UUID], MarginLine] = {}
     for c in costs:
@@ -205,6 +224,8 @@ def compute_margin(
         total.quality_adjustment += m.quality_adjustment
         total.liters += m.liters
         total.milking_cow_days += m.milking_cow_days
+        total.livestock_sales += m.livestock_sales
+        total.livestock_purchases += m.livestock_purchases
         for cat, v in m.costs_by_category.items():
             total.costs_by_category[cat] += v
     by_lot: dict[str, MarginLine] = {}
@@ -243,6 +264,8 @@ def line_to_dict(line: MarginLine, *, with_lots: bool = True) -> dict:
         "iofc_per_liter": money(line.iofc_per_liter, "0.0001"),
         "milking_cow_days": line.milking_cow_days,
         "iofc_per_cow_day": money(line.iofc_per_cow_day, "0.0001"),
+        "livestock_sales": money(line.livestock_sales),
+        "livestock_purchases": money(line.livestock_purchases),
     }
     if with_lots:
         out["lots"] = [line_to_dict(lot, with_lots=False) for lot in line.lots]
@@ -297,6 +320,18 @@ async def load_margin(uow, tenant_id: UUID, date_from: date, date_to: date) -> d
     lots = await uow.lots.list_for_tenant(tenant_id)
     animal_ids = {p.animal_id for p in productions if p.animal_id}
     animals = await uow.animals.get_many(tenant_id, animal_ids) if animal_ids else {}
+    from src.application.services import livestock_trades as lt
+
+    trades = await uow.livestock_trades.list(tenant_id, date_from=date_from, date_to=date_to)
+    trade_lines = await uow.livestock_trades.list_lines(tenant_id, trade_ids=[t.id for t in trades])
+    livestock = []
+    for t in trades:
+        mine = [x for x in trade_lines if x.trade_id == t.id]
+        livestock.append((t.date, t.kind, lt.trade_money(t, mine).net))
+    for e in await lt.legacy_sales(uow, tenant_id, date_from, date_to):
+        price = lt.legacy_price(e)
+        if price:
+            livestock.append((local_date(e.occurred_at), "SALE", price))
     months, total = compute_margin(
         date_from,
         date_to,
@@ -305,6 +340,7 @@ async def load_margin(uow, tenant_id: UUID, date_from: date, date_to: date) -> d
         costs=costs,
         lot_of_animal={aid: a.current_lot_id for aid, a in animals.items()},
         lot_names={lot.id: lot.name for lot in lots},
+        livestock=livestock,
     )
     return {
         "period_from": date_from.isoformat(),

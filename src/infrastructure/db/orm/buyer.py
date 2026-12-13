@@ -20,6 +20,7 @@ class BuyerORM(Base):
     contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     quality_rules: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    roles: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=lambda: ["MILK"])
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

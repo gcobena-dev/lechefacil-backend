@@ -28,6 +28,8 @@ class Animal:
     sire_catalog_id: UUID | None = None
     external_sire_code: str | None = None
     external_sire_registry: str | None = None
+    #: LECHE | CARNE | DOBLE; None = the farm's default (see services/growth).
+    purpose: str | None = None
 
     # Disposition fields
     disposition_at: datetime | None = None
@@ -62,6 +64,7 @@ class Animal:
         sire_catalog_id: UUID | None = None,
         external_sire_code: str | None = None,
         external_sire_registry: str | None = None,
+        purpose: str | None = None,
     ) -> Animal:
         now = datetime.now(UTC)
         return cls(
@@ -84,6 +87,7 @@ class Animal:
             sire_catalog_id=sire_catalog_id,
             external_sire_code=external_sire_code,
             external_sire_registry=external_sire_registry,
+            purpose=purpose,
             created_at=now,
             updated_at=now,
             version=1,

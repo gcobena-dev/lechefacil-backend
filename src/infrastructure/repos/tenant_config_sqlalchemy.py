@@ -27,6 +27,10 @@ class TenantConfigSQLAlchemyRepository(TenantConfigRepository):
             default_price_per_l=orm.default_price_per_l,
             min_breeding_age_months=orm.min_breeding_age_months,
             min_breeding_weight_kg=orm.min_breeding_weight_kg,
+            milk_enabled=orm.milk_enabled,
+            beef_enabled=orm.beef_enabled,
+            target_sale_weight_kg=orm.target_sale_weight_kg,
+            min_adg_kg_day=orm.min_adg_kg_day,
             updated_at=orm.updated_at,
         )
 
@@ -52,6 +56,10 @@ class TenantConfigSQLAlchemyRepository(TenantConfigRepository):
                 default_price_per_l=config.default_price_per_l,
                 min_breeding_age_months=config.min_breeding_age_months,
                 min_breeding_weight_kg=config.min_breeding_weight_kg,
+                milk_enabled=config.milk_enabled,
+                beef_enabled=config.beef_enabled,
+                target_sale_weight_kg=config.target_sale_weight_kg,
+                min_adg_kg_day=config.min_adg_kg_day,
             )
             self.session.add(orm)
             await self.session.flush()
@@ -67,6 +75,10 @@ class TenantConfigSQLAlchemyRepository(TenantConfigRepository):
         orm.default_price_per_l = config.default_price_per_l
         orm.min_breeding_age_months = config.min_breeding_age_months
         orm.min_breeding_weight_kg = config.min_breeding_weight_kg
+        orm.milk_enabled = config.milk_enabled
+        orm.beef_enabled = config.beef_enabled
+        orm.target_sale_weight_kg = config.target_sale_weight_kg
+        orm.min_adg_kg_day = config.min_adg_kg_day
         await self.session.flush()
         return self._to_domain(orm)
 

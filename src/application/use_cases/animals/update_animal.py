@@ -27,6 +27,7 @@ CLEARABLE_FIELDS = frozenset(
         "sire_catalog_id",
         "external_sire_code",
         "external_sire_registry",
+        "purpose",
     }
 )
 
@@ -51,6 +52,7 @@ class UpdateAnimalInput:
     sire_catalog_id: UUID | None = None
     external_sire_code: str | None = None
     external_sire_registry: str | None = None
+    purpose: str | None = None
     #: Fields the caller explicitly sent as null, meaning "blank this out".
     #: Without it `None` is indistinguishable from "not sent", so the update
     #: silently keeps the old value: switching a sire from internal to external
@@ -96,6 +98,7 @@ async def execute(
         "sire_catalog_id",
         "external_sire_code",
         "external_sire_registry",
+        "purpose",
     ):
         value = getattr(payload, field_name)
         if value is not None:

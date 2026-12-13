@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from src.application.errors import PermissionDenied
+from src.application.errors import PermissionDenied, ValidationError
 from src.domain.models.tenant_config import TenantConfig
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
@@ -12,7 +12,12 @@ from src.interfaces.http.schemas.tenant_settings import (
     TenantIdentityResponse,
     TenantIdentityUpdate,
 )
-from src.interfaces.http.schemas.weights import BreedingSettings, BreedingSettingsUpdate
+from src.interfaces.http.schemas.weights import (
+    BreedingSettings,
+    BreedingSettingsUpdate,
+    FarmProfileOut,
+    FarmProfileUpdate,
+)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -111,3 +116,49 @@ async def update_breeding_settings(
         await uow.commit()
     months, kg = await breeding_settings(uow, context.tenant_id)
     return BreedingSettings(min_breeding_age_months=months, min_breeding_weight_kg=kg)
+
+
+@router.get("/farm-profile", response_model=FarmProfileOut)
+async def get_farm_profile(context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)):
+    """What the farm produces (menus follow it) and its growth targets. Any role."""
+    from src.application.services.growth import farm_profile
+
+    p = await farm_profile(uow, context.tenant_id)
+    return FarmProfileOut(
+        milk_enabled=p.milk_enabled,
+        beef_enabled=p.beef_enabled,
+        target_sale_weight_kg=p.target_sale_weight_kg,
+        min_adg_kg_day=p.min_adg_kg_day,
+    )
+
+
+@router.put("/farm-profile", response_model=FarmProfileOut)
+async def update_farm_profile(
+    payload: FarmProfileUpdate,
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+):
+    """Turning milk off hides its menus; nothing is deleted. At least one must stay on."""
+    from src.application.services.growth import farm_profile
+
+    if not context.role.can_manage_users():
+        raise PermissionDenied("Only admin can change what the farm produces")
+    sent = payload.model_fields_set
+    updates = {k: getattr(payload, k) for k in sent}
+    for k in ("milk_enabled", "beef_enabled", "min_adg_kg_day"):
+        if k in updates and updates[k] is None:
+            del updates[k]
+    current = await farm_profile(uow, context.tenant_id)
+    milk = updates.get("milk_enabled", current.milk_enabled)
+    beef = updates.get("beef_enabled", current.beef_enabled)
+    if not milk and not beef:
+        raise ValidationError(
+            "La finca tiene que producir leche, carne o ambas",
+            details={"field": "milk_enabled"},
+        )
+    if updates:
+        updated = await uow.tenant_config.update(context.tenant_id, updates)
+        if not updated:
+            await uow.tenant_config.upsert(TenantConfig(tenant_id=context.tenant_id, **updates))
+        await uow.commit()
+    return await get_farm_profile(context, uow)

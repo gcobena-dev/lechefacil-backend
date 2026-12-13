@@ -17,6 +17,11 @@ class AnimalEventType(str, Enum):
     EMBRYO_TRANSFER = "EMBRYO_TRANSFER"
     ABORTION = "ABORTION"
     TRANSFER = "TRANSFER"
+    #: Bought in: created by a purchase of animals (livestock_trades), never alone.
+    PURCHASE = "PURCHASE"
+    #: Calf weaned, optionally with its weight (kept as a weighing).
+    WEANING = "WEANING"
+    CASTRATION = "CASTRATION"
 
 
 @dataclass(slots=True)

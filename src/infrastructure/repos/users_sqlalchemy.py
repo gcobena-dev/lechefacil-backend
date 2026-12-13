@@ -26,6 +26,8 @@ class UsersSQLAlchemyRepository(UserRepository):
             hashed_password=orm.hashed_password,
             first_name=orm.first_name,
             last_name=orm.last_name,
+            phone=orm.phone,
+            address=orm.address,
             is_active=orm.is_active,
             must_change_password=orm.must_change_password,
             is_super_admin=getattr(orm, "is_super_admin", False),
@@ -86,14 +88,13 @@ class UsersSQLAlchemyRepository(UserRepository):
         stmt = update(UserORM).where(UserORM.id == user_id).values(last_login=last_login)
         await self.session.execute(stmt)
 
-    async def update_profile(
-        self, user_id: UUID, first_name: str | None, last_name: str | None
-    ) -> None:
-        stmt = (
-            update(UserORM)
-            .where(UserORM.id == user_id)
-            .values(first_name=first_name, last_name=last_name)
-        )
+    async def update_profile(self, user_id: UUID, **fields: str | None) -> None:
+        """Set the given profile fields (first_name, last_name, phone, address)."""
+        allowed = {"first_name", "last_name", "phone", "address"}
+        values = {k: v for k, v in fields.items() if k in allowed}
+        if not values:
+            return
+        stmt = update(UserORM).where(UserORM.id == user_id).values(**values)
         result = await self.session.execute(stmt)
         if result.rowcount == 0:
             raise NotFound("User not found")

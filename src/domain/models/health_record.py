@@ -66,6 +66,8 @@ class HealthRecord:
     duration_days: int | None = None
     withdrawal_days: int | None = None
     withdrawal_until: date | None = None
+    #: Meat withdrawal: its end is computed live (meat_withdrawal_until).
+    meat_withdrawal_days: int | None = None
 
     # Health protocol this record applies (optional)
     protocol_id: UUID | None = None
@@ -94,6 +96,7 @@ class HealthRecord:
         duration_days: int | None = None,
         withdrawal_days: int | None = None,
         withdrawal_until: date | None = None,
+        meat_withdrawal_days: int | None = None,
         recorded_by: UUID | None = None,
         protocol_id: UUID | None = None,
     ) -> HealthRecord:
@@ -120,6 +123,7 @@ class HealthRecord:
             duration_days=duration_days,
             withdrawal_days=withdrawal_days,
             withdrawal_until=withdrawal_until,
+            meat_withdrawal_days=meat_withdrawal_days,
             protocol_id=protocol_id,
             recorded_by=recorded_by,
             created_at=now,
@@ -131,6 +135,13 @@ class HealthRecord:
         """Derive `withdrawal_until` from this record's own fields."""
         self.withdrawal_until = compute_withdrawal_until(
             self.occurred_at, self.duration_days, self.withdrawal_days
+        )
+
+    @property
+    def meat_withdrawal_until(self) -> date | None:
+        """Last day the animal cannot go to slaughter for this record."""
+        return compute_withdrawal_until(
+            self.occurred_at, self.duration_days, self.meat_withdrawal_days
         )
 
     def bump_version(self) -> None:

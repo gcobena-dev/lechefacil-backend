@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DECIMAL, DateTime, Integer, String, Uuid, func
+from sqlalchemy import DECIMAL, Boolean, DateTime, Integer, String, Uuid, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.infrastructure.db.base import Base
@@ -28,6 +28,16 @@ class TenantConfigORM(Base):
     )
     min_breeding_weight_kg: Mapped[str] = mapped_column(
         DECIMAL(6, 1), nullable=False, default=350, server_default="350"
+    )
+    milk_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    beef_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    target_sale_weight_kg: Mapped[str | None] = mapped_column(DECIMAL(6, 1), nullable=True)
+    min_adg_kg_day: Mapped[str] = mapped_column(
+        DECIMAL(4, 2), nullable=False, default="0.30", server_default="0.30"
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

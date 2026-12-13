@@ -73,6 +73,7 @@ async def dispatch_events(session_factory, events: Iterable[object]) -> None:
             push_sender=push_sender,
         )
 
+        notified_trades: set[str] = set()
         for event in events:
             try:
                 if isinstance(event, DeliveryRecordedEvent):
@@ -88,6 +89,13 @@ async def dispatch_events(session_factory, events: Iterable[object]) -> None:
                 elif isinstance(event, AnimalUpdatedEvent):
                     await _handle_animal_updated(uow, notification_service, event)
                 elif isinstance(event, AnimalEventCreatedEvent):
+                    # A purchase or sale of many animals notifies once, not
+                    # once per animal (a 30-head sale is not 30 pushes)
+                    trade_id = (event.event_data or {}).get("trade_id")
+                    if trade_id and trade_id in notified_trades:
+                        continue
+                    if trade_id:
+                        notified_trades.add(trade_id)
                     await _handle_animal_event_created(uow, notification_service, event)
                 elif isinstance(event, PregnancyCheckRecordedEvent):
                     await _handle_pregnancy_check_recorded(uow, notification_service, event)

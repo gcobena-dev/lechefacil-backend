@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+AnimalPurpose = Literal["LECHE", "CARNE", "DOBLE"]
 
 
 class AnimalBase(BaseModel):
@@ -27,6 +30,7 @@ class AnimalBase(BaseModel):
     sire_catalog_id: UUID | None = None
     external_sire_code: str | None = None
     external_sire_registry: str | None = None
+    purpose: AnimalPurpose | None = None
 
     @field_validator("labels")
     @classmethod
@@ -85,6 +89,7 @@ class AnimalUpdate(BaseModel):
     sire_catalog_id: UUID | None = None
     external_sire_code: str | None = None
     external_sire_registry: str | None = None
+    purpose: AnimalPurpose | None = None
 
     @field_validator("labels")
     @classmethod
@@ -146,6 +151,7 @@ class AnimalResponse(BaseModel):
     sire_catalog_id: UUID | None = None
     external_sire_code: str | None = None
     external_sire_registry: str | None = None
+    purpose: AnimalPurpose | None = None
     # Derived: tag/name of the parent animals, so the UI can show and link them
     dam_tag: str | None = None
     dam_name: str | None = None
@@ -166,6 +172,13 @@ class AnimalResponse(BaseModel):
     repro_status: str | None = None
     days_in_milk: int | None = None
     lactation_number: int | None = None
+    # Growth, computed live (today, Ecuador) from sex, age, calvings and the
+    # CASTRATION event: TERNERO | TERNERA | TORETE | NOVILLO | TORO | VACONA | VACA.
+    category: str | None = None
+    last_weight_kg: float | None = None
+    last_weight_date: date | None = None
+    #: kg/day between the last two weighings
+    adg_kg_day: float | None = None
 
     created_at: datetime
     updated_at: datetime

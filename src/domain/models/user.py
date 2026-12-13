@@ -12,6 +12,8 @@ class User:
     hashed_password: str
     first_name: str | None = None
     last_name: str | None = None
+    phone: str | None = None
+    address: str | None = None
     is_active: bool = True
     must_change_password: bool = False
     is_super_admin: bool = False

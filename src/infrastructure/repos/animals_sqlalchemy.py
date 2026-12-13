@@ -101,6 +101,7 @@ class AnimalsSQLAlchemyRepository(AnimalRepository):
             sire_catalog_id=orm.sire_catalog_id,
             external_sire_code=orm.external_sire_code,
             external_sire_registry=orm.external_sire_registry,
+            purpose=orm.purpose,
             disposition_at=orm.disposition_at,
             disposition_reason=orm.disposition_reason,
             deleted_at=orm.deleted_at,
@@ -130,6 +131,7 @@ class AnimalsSQLAlchemyRepository(AnimalRepository):
             sire_catalog_id=animal.sire_catalog_id,
             external_sire_code=animal.external_sire_code,
             external_sire_registry=animal.external_sire_registry,
+            purpose=animal.purpose,
             disposition_at=animal.disposition_at,
             disposition_reason=animal.disposition_reason,
             deleted_at=animal.deleted_at,
@@ -143,6 +145,17 @@ class AnimalsSQLAlchemyRepository(AnimalRepository):
         except IntegrityError as exc:
             raise ConflictError("Animal tag already exists for tenant") from exc
         return self._to_domain(orm)
+
+    async def taken_tags(self, tenant_id: UUID, tags: list[str]) -> set[str]:
+        """Which of these tags the farm already uses (deleted animals too: the
+        unique constraint still holds them), compared without case."""
+        wanted = {t.strip().lower() for t in tags if t and t.strip()}
+        if not wanted:
+            return set()
+        stmt = select(AnimalORM.tag).where(
+            AnimalORM.tenant_id == tenant_id, func.lower(AnimalORM.tag).in_(wanted)
+        )
+        return {t.lower() for t in (await self.session.execute(stmt)).scalars().all()}
 
     async def get(self, tenant_id: UUID, animal_id: UUID) -> Animal | None:
         stmt = (

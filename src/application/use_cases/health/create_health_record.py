@@ -23,6 +23,8 @@ class CreateHealthRecordInput:
     medication: str | None = None
     duration_days: int | None = None
     withdrawal_days: int | None = None
+    #: Days before the animal can be slaughtered (end computed live).
+    meat_withdrawal_days: int | None = None
     recorded_by: UUID | None = None
     protocol_id: UUID | None = None
 
@@ -73,6 +75,7 @@ def build_record(tenant_id: UUID, animal_id: UUID, payload) -> HealthRecord:
         medication=payload.medication,
         duration_days=payload.duration_days,
         withdrawal_days=payload.withdrawal_days,
+        meat_withdrawal_days=payload.meat_withdrawal_days,
         withdrawal_until=compute_withdrawal_until(
             payload.occurred_at, payload.duration_days, payload.withdrawal_days
         ),

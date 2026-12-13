@@ -54,6 +54,8 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         self.farm_costs = None
         self.animal_weights = None
         self.grazing = None
+        self.livestock_trades = None
+        self.livestock_prices = None
 
     async def __aenter__(self) -> UnitOfWork:
         self.session = self._session_factory()
@@ -150,6 +152,16 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
         from src.infrastructure.repos.grazing_sqlalchemy import GrazingSQLAlchemyRepository
 
         self.grazing = GrazingSQLAlchemyRepository(self.session)
+        from src.infrastructure.repos.livestock_trades_sqlalchemy import (
+            LivestockTradesSQLAlchemyRepository,
+        )
+
+        self.livestock_trades = LivestockTradesSQLAlchemyRepository(self.session)
+        from src.infrastructure.repos.livestock_prices_sqlalchemy import (
+            LivestockPricesSQLAlchemyRepository,
+        )
+
+        self.livestock_prices = LivestockPricesSQLAlchemyRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:

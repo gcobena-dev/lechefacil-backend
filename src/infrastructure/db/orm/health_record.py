@@ -77,6 +77,7 @@ class HealthRecordORM(Base):
     medication: Mapped[str | None] = mapped_column(String(255), nullable=True)
     duration_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     withdrawal_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    meat_withdrawal_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     withdrawal_until: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Health protocol this record applies (optional)

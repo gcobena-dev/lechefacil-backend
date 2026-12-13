@@ -18,6 +18,7 @@ from fastapi import (
 
 from src.application.errors import PermissionDenied
 from src.application.events.dispatcher import dispatch_events
+from src.application.services.growth import growth_by_animal
 from src.application.services.herd_status import load_herd_status
 from src.application.use_cases.animals import (
     create_animal,
@@ -48,6 +49,17 @@ from src.interfaces.http.schemas.attachments import (
 from src.utils.datetime_tz import local_today
 
 router = APIRouter(prefix="/animals", tags=["animals"])
+
+
+def _add_growth(data: dict, g) -> None:
+    """Category, last weight and daily gain (computed live, services/growth)."""
+    if g is None:
+        return
+    data["category"] = g.category
+    if g.stats is not None and g.stats.last is not None:
+        data["last_weight_kg"] = g.stats.last_weight_kg
+        data["last_weight_date"] = g.stats.last.date
+        data["adg_kg_day"] = g.stats.adg_last
 
 
 async def _ensure_sire_in_catalog(uow, tenant_id: UUID, sire_catalog_id: UUID | None) -> None:
@@ -143,6 +155,10 @@ async def list_animals_endpoint(
         None,
         description="CSV of NOVILLA,VACIA,SERVIDA,PRENADA,SECA,FRESCA,DESCARTE (live)",
     ),
+    category: str | None = Query(
+        None, description="CSV of TERNERO,TERNERA,TORETE,NOVILLO,TORO,VACONA,VACA (live)"
+    ),
+    purpose: str | None = Query(None, description="CSV of LECHE,CARNE,DOBLE (live)"),
     format: Literal["json", "xlsx"] = Query(
         "json", description="xlsx: every animal matching the filters, as an Excel file"
     ),
@@ -204,6 +220,8 @@ async def list_animals_endpoint(
         in_milk_withdrawal=in_milk_withdrawal,
         include_summary=True,
         repro_statuses=_csv(repro_status),
+        categories=_csv(category),
+        purposes=_csv(purpose),
         max_limit=limit if export else 500,
     )
     # Enrich with primary_photo_url, photos_count, and
@@ -236,6 +254,9 @@ async def list_animals_endpoint(
         result.items,
         local_today(),
         status_code_by_id={sid: st.code for sid, st in status_by_id.items()},
+    )
+    growth = await growth_by_animal(
+        uow, context.tenant_id, result.items, local_today(), herd_status
     )
     enriched_items = []
     for item in result.items:
@@ -286,6 +307,7 @@ async def list_animals_endpoint(
             data["repro_status"] = hs.repro_status
             data["days_in_milk"] = hs.days_in_milk
             data["lactation_number"] = hs.lactation_number
+        _add_growth(data, growth.get(item.id))
         enriched_items.append(AnimalResponse.model_validate(data))
     items = enriched_items
     if export:
@@ -383,6 +405,7 @@ async def create_animal_endpoint(
             sire_catalog_id=payload.sire_catalog_id,
             external_sire_code=payload.external_sire_code,
             external_sire_registry=payload.external_sire_registry,
+            purpose=payload.purpose,
         ),
     )
     # Enrich response with legacy status fallback if enrichment cannot be done later
@@ -512,11 +535,14 @@ async def get_animal_endpoint(
     )
     data["withdrawal_until"] = withdrawals.get(result.id)
     data["in_milk_withdrawal"] = result.id in withdrawals
-    hs = (await load_herd_status(uow, context.tenant_id, [result], local_today())).get(result.id)
+    herd = await load_herd_status(uow, context.tenant_id, [result], local_today())
+    hs = herd.get(result.id)
     if hs:
         data["repro_status"] = hs.repro_status
         data["days_in_milk"] = hs.days_in_milk
         data["lactation_number"] = hs.lactation_number
+    growth = await growth_by_animal(uow, context.tenant_id, [result], local_today(), herd)
+    _add_growth(data, growth.get(result.id))
     return AnimalResponse.model_validate(data)
 
 
@@ -559,6 +585,7 @@ async def update_animal_endpoint(
         "sire_catalog_id": payload.sire_catalog_id,
         "external_sire_code": payload.external_sire_code,
         "external_sire_registry": payload.external_sire_registry,
+        "purpose": payload.purpose,
     }
     try:
         if getattr(payload, "breed_id", None):
@@ -603,6 +630,7 @@ async def update_animal_endpoint(
             ("sire_catalog_id", "sire_catalog_id"),
             ("external_sire_code", "external_sire_code"),
             ("external_sire_registry", "external_sire_registry"),
+            ("purpose", "purpose"),
         )
         if payload_field in sent and getattr(payload, payload_field, None) is None
     }

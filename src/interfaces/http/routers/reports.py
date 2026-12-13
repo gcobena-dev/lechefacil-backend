@@ -382,3 +382,68 @@ async def get_margin_report(
     if format == "xlsx":
         return xlsx_response(f"margen_{date_from}_{date_to}", margin_report_sheets(data))
     return data
+
+
+def _check_range(date_from: date, date_to: date) -> None:
+    from datetime import timedelta
+
+    from src.application.errors import ValidationError
+
+    if date_from > date_to:
+        raise ValidationError("date_from must be before or equal to date_to")
+    if (date_to - date_from) > timedelta(days=366 * 3):
+        raise ValidationError("Date range cannot exceed 3 years")
+
+
+@router.get("/herd")
+async def get_herd_report(
+    date_from: date,
+    date_to: date,
+    format: Literal["json", "xlsx"] = "json",
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> dict:
+    """Hato: stock by category, monthly entries and exits, mortality and weaning
+    (all roles; see application.services.herd_report)."""
+    from dataclasses import asdict
+
+    from src.application.services.herd_report import build_herd_report
+    from src.interfaces.http.exports import herd_report_sheets
+
+    _check_range(date_from, date_to)
+    report = await build_herd_report(uow, context.tenant_id, date_from, date_to)
+    data = asdict(report)
+    for row, obj in zip(data["by_category"], report.by_category, strict=True):
+        row["avg_kg"] = obj.avg_kg
+    data["death_causes"] = [{"cause": c, "count": n} for c, n in report.death_causes]
+    if format == "xlsx":
+        return xlsx_response(f"hato_{date_from}_{date_to}", herd_report_sheets(data))
+    return data
+
+
+@router.get("/beef")
+async def get_beef_report(
+    date_from: date,
+    date_to: date,
+    format: Literal["json", "xlsx"] = "json",
+    context: AuthContext = Depends(get_auth_context),
+    uow=Depends(get_uow),
+) -> dict:
+    """Carne: the herd's value today and the result of the animals sold in the
+    range, per animal and per lot (ADMIN, MANAGER; see application.services.beef)."""
+    from dataclasses import asdict
+
+    from src.application.services.beef import profitability, value_herd
+    from src.interfaces.http.exports import beef_report_sheets
+    from src.utils.datetime_tz import local_today
+
+    if not context.role.can_see_money():
+        raise PermissionDenied("Role not allowed to see financial data")
+    _check_range(date_from, date_to)
+    data = {
+        "valuation": asdict(await value_herd(uow, context.tenant_id, local_today())),
+        "profitability": asdict(await profitability(uow, context.tenant_id, date_from, date_to)),
+    }
+    if format == "xlsx":
+        return xlsx_response(f"carne_{date_from}_{date_to}", beef_report_sheets(data))
+    return data

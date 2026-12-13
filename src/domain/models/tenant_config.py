@@ -20,4 +20,11 @@ class TenantConfig:
     # A heifer is ready to breed from this age and weight (live, see weights)
     min_breeding_age_months: int = 15
     min_breeding_weight_kg: Decimal = Decimal("350")
+    # What the farm produces: menus and the animal page follow these.
+    milk_enabled: bool = True
+    beef_enabled: bool = False
+    # Growing animals: ready to sell from this weight (None = not used), and
+    # "not gaining" below this daily gain between the last two weighings.
+    target_sale_weight_kg: Decimal | None = None
+    min_adg_kg_day: Decimal = Decimal("0.30")
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))

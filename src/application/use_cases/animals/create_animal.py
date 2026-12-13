@@ -30,6 +30,7 @@ class CreateAnimalInput:
     sire_catalog_id: UUID | None = None
     external_sire_code: str | None = None
     external_sire_registry: str | None = None
+    purpose: str | None = None
 
 
 def ensure_can_create(role: Role) -> None:
@@ -65,6 +66,7 @@ async def execute(
         sire_catalog_id=payload.sire_catalog_id,
         external_sire_code=payload.external_sire_code,
         external_sire_registry=payload.external_sire_registry,
+        purpose=payload.purpose,
     )
     created = await uow.animals.add(animal)
     # Emit event for notifications

@@ -18,6 +18,10 @@ into sections with stable keys (in this order):
 | heifers_ready     | NOVILLA aged >= min months and weighing >= min kg (farm    |
 |                   | settings, 15 months / 350 kg); never weighed: age only     |
 | scale_unsynced    | active scale not seen for more than 24 hours               |
+| not_gaining       | growing animal gaining less than the farm's minimum ADG    |
+|                   | between its last two weighings (services/growth)           |
+| ready_for_sale    | growing animal whose last weight reaches the farm's sale   |
+|                   | weight (only when the farm sets one)                       |
 
 Item severity (the section takes the worst of its items):
 - milking_pending: warning; critical when the day is over (D < today) or
@@ -33,6 +37,8 @@ Item severity (the section takes the worst of its items):
 - udder: warning (INFECTADA); critical (CRONICA).
 - heifers_ready: info.
 - scale_unsynced: warning.
+- not_gaining: warning; critical when it lost weight.
+- ready_for_sale: info.
 Empty sections are returned too (count 0, severity info).
 """
 
@@ -42,6 +48,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
+from src.application.services.growth import growth_by_animal
 from src.application.services.health_protocols import (
     age_in_months,
     compute_due,
@@ -84,6 +91,8 @@ SECTION_TITLES: dict[str, str] = {
     "udder": "Ubre (mastitis)",
     "heifers_ready": "Vaconas listas para servir",
     "scale_unsynced": "Balanza sin sincronizar",
+    "not_gaining": "Sin ganar peso",
+    "ready_for_sale": "Listos para venta",
 }
 SECTION_KEYS = tuple(SECTION_TITLES)
 
@@ -513,6 +522,42 @@ def scale_items(devices, now: datetime) -> list[TodayItem]:
     return items
 
 
+def growth_items(animals, growth, on_date: date) -> tuple[list[TodayItem], list[TodayItem]]:
+    """(not_gaining, ready_for_sale) from services/growth.growth_by_animal."""
+    slow, ready = [], []
+    for aid, g in growth.items():
+        animal = animals.get(aid)
+        st = g.stats
+        if animal is None or st is None or st.last is None:
+            continue
+        kg = st.last_weight_kg
+        if g.projection.not_gaining:
+            adg = st.adg_last or 0
+            slow.append(
+                _item(
+                    animal,
+                    f"{adg * 1000:+.0f} g/día entre los últimos pesajes ({kg:.0f} kg el "
+                    f"{_ddmm(st.last.date)})",
+                    "critical" if adg < 0 else "warning",
+                    due_date=st.last.date,
+                    days=(on_date - st.last.date).days,
+                )
+            )
+        if g.projection.ready_for_sale:
+            ready.append(
+                _item(
+                    animal,
+                    f"{kg:.0f} kg el {_ddmm(st.last.date)}",
+                    "info",
+                    due_date=st.last.date,
+                    days=int(kg),
+                )
+            )
+    slow.sort(key=lambda i: (-SEVERITY_ORDER[i.severity], i.tag or ""))
+    ready.sort(key=lambda i: -(i.days or 0))
+    return slow, ready
+
+
 # --- Loader -------------------------------------------------------------------
 
 
@@ -568,6 +613,9 @@ async def build_today(uow, tenant_id: UUID, on_date: date, now: datetime | None 
         await uow.animal_weights.list(tenant_id, animal_ids=heifer_ids), on_date
     )
 
+    growth = await growth_by_animal(uow, tenant_id, herd_animals, on_date, herd)
+    not_gaining, ready_for_sale = growth_items(animals, growth, on_date)
+
     repro = reproduction_sections(animals, herd, on_date)
     by_key = {
         "milking_pending": milking_pending(animals, herd, productions, on_date, now),
@@ -578,6 +626,8 @@ async def build_today(uow, tenant_id: UUID, on_date: date, now: datetime | None 
         "udder": udder_items(animals, udder, on_date),
         "heifers_ready": heifer_items(animals, herd, on_date, heifer_weights, min_months, min_kg),
         "scale_unsynced": scale_items(devices, now),
+        "not_gaining": not_gaining,
+        "ready_for_sale": ready_for_sale,
     }
     sections = [TodaySection(key, by_key[key]) for key in SECTION_KEYS]
     return TodayResult(date=on_date, sections=sections, productions=productions)

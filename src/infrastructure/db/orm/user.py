@@ -18,6 +18,8 @@ class UserORM(Base):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     first_name: Mapped[str | None] = mapped_column(String(150), nullable=True, default=None)
     last_name: Mapped[str | None] = mapped_column(String(150), nullable=True, default=None)
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True, default=None)
+    address: Mapped[str | None] = mapped_column(String(300), nullable=True, default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

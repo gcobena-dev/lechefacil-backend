@@ -105,6 +105,8 @@ async def read_me(
         email=result.email,
         first_name=user.first_name if user else None,
         last_name=user.last_name if user else None,
+        phone=user.phone if user else None,
+        address=user.address if user else None,
         active_tenant=result.active_tenant,
         active_role=result.active_role,
         memberships=memberships,
@@ -755,13 +757,14 @@ async def update_profile_endpoint(
         uow=uow,
         payload=update_profile.UpdateProfileInput(
             user_id=user_id,
-            first_name=payload.first_name,
-            last_name=payload.last_name,
+            changes={k: getattr(payload, k) for k in payload.model_fields_set},
         ),
     )
     return UpdateProfileResponse(
         first_name=result.first_name,
         last_name=result.last_name,
+        phone=result.phone,
+        address=result.address,
         message="Profile updated successfully",
     )
 

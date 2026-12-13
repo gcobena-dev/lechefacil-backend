@@ -87,7 +87,11 @@ class GrazingSQLAlchemyRepository:
         return self._stay(orm)
 
     async def list_stays(
-        self, tenant_id: UUID, contract_ids: list[UUID] | None = None
+        self,
+        tenant_id: UUID,
+        contract_ids: list[UUID] | None = None,
+        *,
+        animal_ids: list[UUID] | None = None,
     ) -> list[GrazingStay]:
         stmt = select(GrazingStayORM).where(
             GrazingStayORM.tenant_id == tenant_id, GrazingStayORM.deleted_at.is_(None)
@@ -96,5 +100,9 @@ class GrazingSQLAlchemyRepository:
             if not contract_ids:
                 return []
             stmt = stmt.where(GrazingStayORM.contract_id.in_(contract_ids))
+        if animal_ids is not None:
+            if not animal_ids:
+                return []
+            stmt = stmt.where(GrazingStayORM.animal_id.in_(animal_ids))
         stmt = stmt.order_by(GrazingStayORM.start_date.desc())
         return [self._stay(o) for o in (await self.session.execute(stmt)).scalars().all()]

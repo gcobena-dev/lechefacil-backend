@@ -55,6 +55,7 @@ class HealthRecordsSQLAlchemyRepository:
             medication=orm.medication,
             duration_days=orm.duration_days,
             withdrawal_days=orm.withdrawal_days,
+            meat_withdrawal_days=orm.meat_withdrawal_days,
             withdrawal_until=orm.withdrawal_until,
             protocol_id=orm.protocol_id,
             deleted_at=orm.deleted_at,
@@ -79,6 +80,7 @@ class HealthRecordsSQLAlchemyRepository:
             medication=record.medication,
             duration_days=record.duration_days,
             withdrawal_days=record.withdrawal_days,
+            meat_withdrawal_days=record.meat_withdrawal_days,
             withdrawal_until=record.withdrawal_until,
             protocol_id=record.protocol_id,
             deleted_at=record.deleted_at,
@@ -109,6 +111,7 @@ class HealthRecordsSQLAlchemyRepository:
         orm.medication = record.medication
         orm.duration_days = record.duration_days
         orm.withdrawal_days = record.withdrawal_days
+        orm.meat_withdrawal_days = record.meat_withdrawal_days
         orm.withdrawal_until = record.withdrawal_until
         orm.protocol_id = record.protocol_id
         orm.updated_at = record.updated_at
@@ -192,6 +195,20 @@ class HealthRecordsSQLAlchemyRepository:
         )
         result = await self.session.execute(stmt)
         return [self._to_domain(orm) for orm in result.scalars().all()]
+
+    async def list_meat_withdrawals(self, tenant_id: UUID, animal_ids: list[UUID]):
+        """Records of these animals that carry a meat withdrawal (its end is
+        computed live from each record)."""
+        if not animal_ids:
+            return []
+        stmt = (
+            select(HealthRecordORM)
+            .where(HealthRecordORM.tenant_id == tenant_id)
+            .where(HealthRecordORM.deleted_at.is_(None))
+            .where(HealthRecordORM.animal_id.in_(animal_ids))
+            .where(HealthRecordORM.meat_withdrawal_days > 0)
+        )
+        return [self._to_domain(o) for o in (await self.session.execute(stmt)).scalars().all()]
 
     async def get_active_withdrawals(
         self, tenant_id: UUID, on_date: date | None = None

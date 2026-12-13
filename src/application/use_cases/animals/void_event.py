@@ -366,6 +366,37 @@ async def execute(
     payload: VoidEventInput,
 ) -> VoidEventOutput:
     ensure_can_void(role)
+    out = await void(uow, tenant_id, actor_user_id, payload)
+    await uow.commit()
+    return out
+
+
+async def _remove_weighing(uow: UnitOfWork, tenant_id: UUID, event: AnimalEvent) -> None:
+    """The weighing a WEANING event recorded (soft delete)."""
+    weight_id = _uuid((event.effects or {}).get("weight_id"))
+    if weight_id is None:
+        return
+    w = await uow.animal_weights.get(tenant_id, weight_id)
+    if w is None or w.deleted_at is not None:
+        return
+    w.deleted_at = datetime.now(UTC)
+    w.bump_version()
+    await uow.animal_weights.update(w)
+
+
+async def void(
+    uow: UnitOfWork,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    payload: VoidEventInput,
+    *,
+    from_trade: bool = False,
+) -> VoidEventOutput:
+    """Void the event and undo its effects without committing.
+
+    An event created by a purchase or sale of animals is voided with its
+    trade (`from_trade`), never on its own: the trade's money would stay.
+    """
     reason = (payload.reason or "").strip()
     if not reason:
         raise ValidationError("Indica el motivo de la anulación")
@@ -378,8 +409,17 @@ async def execute(
         raise NotFound("Event not found")
     if event.is_voided:
         raise ValidationError("El evento ya está anulado")
+    if not from_trade and (event.data or {}).get("trade_id"):
+        raise ValidationError(
+            "Este evento es parte de una compra o venta: anúlela desde Finanzas → Compras y ventas",
+            details={"trade_id": str(event.data["trade_id"])},
+        )
+    # A sale dated before the animal's other events (recorded late, or its
+    # date corrected) must still be undoable with its trade: voiding it only
+    # puts back the status the animal had when the sale was registered.
+    trade_sale = from_trade and event.type in DISPOSITION_EVENTS
     last = await uow.animal_events.last_active(tenant_id, payload.animal_id)
-    if last is None or last.id != event.id:
+    if not trade_sale and (last is None or last.id != event.id):
         raise ValidationError(
             "Solo se puede anular el último evento del animal",
             details={"last_event_id": str(last.id) if last else None},
@@ -401,8 +441,14 @@ async def execute(
         await _void_abortion(uow, tenant_id, animal, event, out)
     elif event.type in SERVICE_EVENTS:
         await _void_service(uow, tenant_id, event, out)
+    elif event.type == AnimalEventType.WEANING.value:
+        await _remove_weighing(uow, tenant_id, event)
+    if event.type in (AnimalEventType.WEANING.value, AnimalEventType.CASTRATION.value) and (
+        event.effects or {}
+    ).get("status_advanced"):
+        # Back to the status it had before the event moved it
+        out.new_status_id = await _restore_status(uow, tenant_id, animal, event.effects, None)
 
     event.void(reason, actor_user_id)
     out.event = await uow.animal_events.update(event)
-    await uow.commit()
     return out

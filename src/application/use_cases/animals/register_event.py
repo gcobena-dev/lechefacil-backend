@@ -595,6 +595,54 @@ async def execute(
     """Register an animal event and apply its effects."""
 
     ensure_can_register_event(role)
+    output = await apply(uow, tenant_id, actor_user_id, payload)
+    await uow.commit()
+    return output
+
+
+async def _handle_weaning_event(
+    uow: UnitOfWork, tenant_id: UUID, animal: Animal, event: AnimalEvent
+) -> RegisterEventOutput:
+    """WEANING with `data.weight_kg` also records that weighing (voiding the
+    event removes it). The 205-day adjusted weight is computed live."""
+    from decimal import Decimal, InvalidOperation
+
+    from src.domain.models.animal_weight import AnimalWeight
+
+    data = event.data or {}
+    out = RegisterEventOutput(event=event, message="Destete registrado")
+    raw = data.get("weight_kg")
+    if raw in (None, ""):
+        return out
+    try:
+        kg = Decimal(str(raw))
+    except InvalidOperation as exc:
+        raise ValidationError("Peso al destete inválido", details={"field": "weight_kg"}) from exc
+    if kg <= 0 or kg > 2000:
+        raise ValidationError("Peso al destete inválido", details={"field": "weight_kg"})
+    weight = await uow.animal_weights.add(
+        AnimalWeight.create(
+            tenant_id,
+            animal.id,
+            local_date(event.occurred_at),
+            kg,
+            method=data.get("weight_method") or "BALANZA",
+            notes="Peso al destete",
+            recorded_by=event.recorded_by,
+        )
+    )
+    out.effects["weight_id"] = str(weight.id)
+    return out
+
+
+async def apply(
+    uow: UnitOfWork,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    payload: RegisterEventInput,
+) -> RegisterEventOutput:
+    """Register the event and its effects without committing (for a caller that
+    registers several in one transaction, e.g. a sale of many animals)."""
 
     # Get the animal
     animal = await uow.animals.get(tenant_id, payload.animal_id)
@@ -637,12 +685,24 @@ async def execute(
         output = await _handle_birth_event(uow, tenant_id, animal, created_event)
     elif payload.type == AnimalEventType.ABORTION:
         output = await _handle_abortion_event(uow, tenant_id, animal, created_event)
+    elif payload.type == AnimalEventType.WEANING:
+        output = await _handle_weaning_event(uow, tenant_id, animal, created_event)
     else:
         # SERVICE/EMBRYO_TRANSFER, TRANSFER...: the event is the whole record
         output = RegisterEventOutput(
             event=created_event,
             message=f"{payload.type} event recorded",
         )
+
+    # Weaning and castration move a growing animal to its next status
+    if payload.type in (AnimalEventType.WEANING, AnimalEventType.CASTRATION):
+        from src.application.services.status_progression import advance_animal
+        from src.utils.datetime_tz import local_today
+
+        advanced = await advance_animal(uow, tenant_id, animal, local_today())
+        if advanced is not None:
+            output.new_status_id = advanced
+            output.effects["status_advanced"] = True
 
     # Keep on the event what it changed, so it can be voided exactly.
     effects = {
@@ -678,6 +738,4 @@ async def execute(
             event_data=created_event.data,
         )
     )
-
-    await uow.commit()
     return output

@@ -22,6 +22,7 @@ CLEARABLE_FIELDS = frozenset(
         "medication",
         "duration_days",
         "withdrawal_days",
+        "meat_withdrawal_days",
         "protocol_id",
     }
 )
@@ -42,6 +43,7 @@ class UpdateHealthRecordInput:
     medication: str | None = None
     duration_days: int | None = None
     withdrawal_days: int | None = None
+    meat_withdrawal_days: int | None = None
     protocol_id: UUID | None = None
     #: Field names the client actually sent. Without it a `null` meaning "clear
     #: this" is indistinguishable from a field that was simply left out.

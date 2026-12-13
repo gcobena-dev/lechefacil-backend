@@ -50,6 +50,8 @@ class AnimalEventCreate(BaseModel):
             "BIRTH",
             "ABORTION",
             "TRANSFER",
+            "WEANING",
+            "CASTRATION",
         }
         if v not in valid_types:
             raise ValueError(f"Invalid event type. Must be one of: {', '.join(valid_types)}")

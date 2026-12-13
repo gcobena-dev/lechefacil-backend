@@ -161,8 +161,11 @@ SCHEDULER_LOCK_ID = 0x6C66736368656400
 
 
 async def _morning_jobs(session_factory) -> None:
+    from src.infrastructure.scheduler.status_tasks import run_status_progression
     from src.infrastructure.scheduler.today_tasks import run_morning_alerts
 
+    # First, so the morning alerts see today's statuses
+    await run_status_progression(session_factory)
     await check_pending_pregnancy_checks(session_factory)
     await check_expected_calvings(session_factory)
     await run_morning_alerts(session_factory)
@@ -199,7 +202,7 @@ async def _run_locked(engine, session_factory, jobs) -> bool:
 
 
 async def run_daily_tasks(engine, session_factory) -> bool:
-    """06:00 Ecuador: reproduction reminders and the morning "Hoy" alerts."""
+    """06:00 Ecuador: statuses that grew, reproduction reminders and the "Hoy" alerts."""
     return await _run_locked(engine, session_factory, _morning_jobs)
 
 

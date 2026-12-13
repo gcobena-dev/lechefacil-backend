@@ -136,6 +136,32 @@ class AnimalEventsSQLAlchemyRepository(AnimalEventsRepository):
         result = await self.session.execute(stmt)
         return [self._to_domain(orm) for orm in result.scalars().all()]
 
+    async def list_by_type(
+        self,
+        tenant_id: UUID,
+        event_type: str,
+        *,
+        date_from=None,
+        date_to=None,
+    ) -> list[AnimalEvent]:
+        """Events of one type (voided ones included), oldest first; dates are
+        Ecuador calendar days."""
+        from datetime import time, timedelta
+
+        from src.utils.datetime_tz import DEFAULT_TZ
+
+        stmt = select(AnimalEventORM).where(
+            AnimalEventORM.tenant_id == tenant_id, AnimalEventORM.type == event_type
+        )
+        if date_from is not None:
+            start = datetime.combine(date_from, time(0), tzinfo=DEFAULT_TZ).astimezone(UTC)
+            stmt = stmt.where(AnimalEventORM.occurred_at >= start)
+        if date_to is not None:
+            end = datetime.combine(date_to + timedelta(days=1), time(0), tzinfo=DEFAULT_TZ)
+            stmt = stmt.where(AnimalEventORM.occurred_at < end.astimezone(UTC))
+        stmt = stmt.order_by(AnimalEventORM.occurred_at)
+        return [self._to_domain(o) for o in (await self.session.execute(stmt)).scalars().all()]
+
     async def count_by_animal(self, tenant_id: UUID, animal_id: UUID) -> int:
         stmt = (
             select(func.count())

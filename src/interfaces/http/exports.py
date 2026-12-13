@@ -376,6 +376,8 @@ def _margin_columns(first: Column) -> list[Column]:
         ],
         Column("Costos totales", "total_costs", "money"),
         Column("Ingreso sobre alimento (IOFC)", "iofc", "money"),
+        Column("Venta de animales (neto)", "livestock_sales", "money"),
+        Column("Compra de animales", "livestock_purchases", "money"),
         Column("Margen", "margin", "money"),
         Column("IOFC por litro", "iofc_per_liter", "decimal4"),
         Column("Vacas-día en ordeño", "milking_cow_days", "int"),
@@ -394,5 +396,194 @@ def margin_report_sheets(data: dict):
             "Por lote",
             [Column("Mes", "month"), *_margin_columns(Column("Lote", "label"))],
             lots,
+        ),
+    ]
+
+
+TRADE_KIND_ES = {"SALE": "Venta", "PURCHASE": "Compra"}
+TRADE_PRICING_ES = {"PER_KG": "Por kg", "PER_HEAD": "Por cabeza", "TOTAL": "Total"}
+TRADE_CHANNEL_ES = {
+    "FERIA": "Feria",
+    "MATADERO": "Matadero",
+    "INTERMEDIARIO": "Intermediario",
+    "FINCA": "Finca",
+    "OTRO": "Otro",
+}
+
+
+def livestock_trades_sheets(trades: list[dict], animals: list[dict], legacy: list[dict]):
+    """Compras y ventas de animales: one row per trade, one per animal, and the
+    sales recorded one by one."""
+    return [
+        Sheet(
+            "Compras y ventas",
+            [
+                Column("Fecha", "date", "date"),
+                Column("Tipo", lambda r: TRADE_KIND_ES.get(r["kind"])),
+                Column("Contacto", "contact_name"),
+                Column("Destino / origen", lambda r: TRADE_CHANNEL_ES.get(r["channel"] or "")),
+                Column("Forma de precio", lambda r: TRADE_PRICING_ES.get(r["pricing"])),
+                Column("Cabezas", "heads", "int"),
+                Column("Kg", "kg", "number"),
+                Column("Bruto", "gross", "money"),
+                Column("Gastos", "expenses", "money"),
+                Column("Neto (venta) / costo (compra)", "net", "money"),
+                Column("$/kg promedio", "avg_price_per_kg", "decimal4"),
+                Column("$/cabeza promedio", "avg_price_per_head", "money"),
+                Column("Sin peso", "missing_weight", "int"),
+                Column("Guía", "guide_number"),
+                Column("Aretes", lambda r: ", ".join(r.get("tags") or [])),
+                Column("Notas", "notes"),
+            ],
+            trades,
+        ),
+        Sheet(
+            "Por animal",
+            [
+                Column("Fecha", "date", "date"),
+                Column("Tipo", lambda r: TRADE_KIND_ES.get(r["kind"])),
+                Column("Arete", "tag"),
+                Column("Nombre", "name"),
+                Column("Kg", "weight_kg", "number"),
+                Column("Bruto", "gross", "money"),
+                Column("Gastos", "expenses", "money"),
+                Column("Neto / costo", "net", "money"),
+                Column("Contacto", "contact_name"),
+            ],
+            animals,
+        ),
+        Sheet(
+            "Ventas sueltas",
+            [
+                Column("Fecha", "date", "date"),
+                Column("Arete", "tag"),
+                Column("Nombre", "name"),
+                Column("Precio", "price", "money"),
+                Column("Comprador (texto)", "buyer"),
+            ],
+            legacy,
+        ),
+    ]
+
+
+CATEGORY_ES = {
+    "TERNERO": "Ternero",
+    "TERNERA": "Ternera",
+    "TORETE": "Torete",
+    "NOVILLO": "Novillo",
+    "TORO": "Toro",
+    "VACONA": "Vacona",
+    "VACA": "Vaca",
+    None: "Sin categoría",
+}
+
+
+def herd_report_sheets(report: dict):
+    """Hato: stock by category, monthly movements and the totals."""
+    return [
+        Sheet(
+            "Existencias",
+            [
+                Column("Categoría", lambda r: CATEGORY_ES.get(r["category"], r["category"])),
+                Column("Cabezas", "heads", "int"),
+                Column("Pesados", "weighed", "int"),
+                Column("Peso promedio (kg)", "avg_kg", "number"),
+            ],
+            report["by_category"],
+        ),
+        Sheet(
+            "Movimientos",
+            [
+                Column("Mes", "month"),
+                Column("Nacimientos", "births", "int"),
+                Column("Compras", "purchases", "int"),
+                Column("Ventas", "sales", "int"),
+                Column("Muertes", "deaths", "int"),
+                Column("Descartes", "culls", "int"),
+                Column("Cambios de categoría", "category_changes", "int"),
+                Column("Existencias al cierre", "stock_end", "int"),
+            ],
+            [*report["months"], report["totals"]],
+        ),
+    ]
+
+
+def beef_report_sheets(report: dict):
+    """Carne: herd value by category, results per animal sold and per lot."""
+    val = report["valuation"]
+    prof = report["profitability"]
+    return [
+        Sheet(
+            "Valor del hato",
+            [
+                Column("Categoría", lambda r: CATEGORY_ES.get(r["category"], r["category"])),
+                Column("Cabezas", "heads", "int"),
+                Column("Pesados", "weighed", "int"),
+                Column("Kg", "kg", "number"),
+                Column("Con peso proyectado", "projected", "int"),
+                Column("$/kg", "price_per_kg", "decimal4"),
+                Column("$/cabeza", "price_per_head", "money"),
+                Column(
+                    "Precio de",
+                    lambda r: {"price": "Referencia", "sales": "Ventas"}.get(r["source"] or "", ""),
+                ),
+                Column("Valor", "value", "money"),
+                Column("Sin valorar", "unvalued", "int"),
+            ],
+            val["rows"],
+        ),
+        Sheet(
+            "Por animal vendido",
+            [
+                Column("Arete", "tag"),
+                Column("Nombre", "name"),
+                Column("Lote", "lot"),
+                Column("Fecha de venta", "sale_date", "date"),
+                Column("Kg venta", "sale_kg", "number"),
+                Column("Neto venta", "sale_net", "money"),
+                Column("Fecha de compra", "purchase_date", "date"),
+                Column("Kg compra", "purchase_kg", "number"),
+                Column("Costo compra", "purchase_cost", "money"),
+                Column("Potreraje", "grazing_cost", "money"),
+                Column("Días", "days", "int"),
+                Column("Kg ganados", "kg_gained", "number"),
+                Column("Ganancia diaria (kg)", "adg_kg_day", "decimal4"),
+                Column("Resultado", "result", "money"),
+            ],
+            prof["animals"],
+        ),
+        Sheet(
+            "Por lote",
+            [
+                Column("Lote", lambda r: r["lot"] or "Sin lote"),
+                Column("Cabezas", "heads", "int"),
+                Column("Vendidos", "sold_heads", "int"),
+                Column("Neto ventas", "sale_net", "money"),
+                Column("Costo compras", "purchase_cost", "money"),
+                Column("Costos del lote", "costs", "money"),
+                Column("Kg producidos", "kg_produced", "number"),
+                Column("Con peso", "weighed_heads", "int"),
+                Column("Ganancia diaria (kg)", "adg_kg_day", "decimal4"),
+                Column("Costo por kg", "cost_per_kg", "money"),
+                Column("Ventas − compras − costos", "result", "money"),
+                Column("En el lote al cierre", "heads_now", "int"),
+                Column("Valor en pie al cierre", "value_now", "money"),
+            ],
+            prof["lots"],
+        ),
+        Sheet(
+            "Ventas por mes",
+            [
+                Column("Mes", "month"),
+                Column(
+                    "Destino",
+                    lambda r: TRADE_CHANNEL_ES.get(r["channel"] or "", "Sin destino"),
+                ),
+                Column("Cabezas", "heads", "int"),
+                Column("Kg", "kg", "number"),
+                Column("Neto", "net", "money"),
+                Column("$/kg promedio", "avg_per_kg", "money"),
+            ],
+            prof["sales_by_month"],
         ),
     ]

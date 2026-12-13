@@ -27,6 +27,14 @@ make dev
 ## Útil
 - Docs locales: http://localhost:8000/docs
 - Comandos disponibles: `make help`
+- Esquema OpenAPI versionado: `docs/openapi/schema.json`. Regenerarlo con `make export-openapi` cuando cambie la API.
+
+## Tareas programadas
+No hay cron externo: el propio backend las corre (`src/interfaces/http/main.py`, `_scheduler_loop`) a las 06:00 y 20:00, hora de Ecuador. Un candado de Postgres evita que dos réplicas las corran a la vez (`src/infrastructure/scheduler/reproduction_tasks.py`).
+- **06:00:** avance del estado por edad (ternero → novilla, torete o toro; `services/status_progression.py`), chequeos de preñez pendientes, partos esperados y avisos de la mañana.
+- **20:00:** avisos de la tarde.
+
+El estado también avanza al registrar un destete o una castración, y vuelve atrás si se anula ese evento.
 
 ## Creación de Tenants
 

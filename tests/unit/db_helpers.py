@@ -33,6 +33,8 @@ from src.infrastructure.db.orm import (  # noqa: F401
     health_record,
     insemination,
     lactation,
+    livestock_price,
+    livestock_trade,
     lot,
     membership,
     milk_delivery,

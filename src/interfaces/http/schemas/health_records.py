@@ -41,6 +41,8 @@ class HealthRecordCreate(BaseModel):
     # Days the milk must be discarded. Any event type may carry one; the
     # withdrawal ends on event day (+ duration_days) + withdrawal_days.
     withdrawal_days: int | None = Field(default=None, ge=0)
+    #: Days before the animal can go to slaughter (meat withdrawal).
+    meat_withdrawal_days: int | None = Field(default=None, ge=0)
     # Health protocol this record applies (optional)
     protocol_id: UUID | None = None
 
@@ -76,6 +78,8 @@ class HealthRecordUpdate(BaseModel):
     medication: str | None = None
     duration_days: int | None = Field(default=None, ge=0)
     withdrawal_days: int | None = Field(default=None, ge=0)
+    #: Days before the animal can go to slaughter (meat withdrawal).
+    meat_withdrawal_days: int | None = Field(default=None, ge=0)
     protocol_id: UUID | None = None
 
     @field_validator("occurred_at")
@@ -111,6 +115,8 @@ class HealthRecordResponse(BaseModel):
     duration_days: int | None
     withdrawal_days: int | None
     withdrawal_until: date | None
+    meat_withdrawal_days: int | None = None
+    meat_withdrawal_until: date | None = None
     protocol_id: UUID | None = None
 
     # Audit

@@ -31,6 +31,7 @@ class HealthProtocolORM(Base):
     min_age_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_age_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     withdrawal_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    meat_withdrawal_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

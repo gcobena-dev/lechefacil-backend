@@ -52,9 +52,9 @@ class UserRepository(Protocol):
 
     async def update_last_login(self, user_id: UUID, last_login: datetime) -> None: ...
 
-    async def update_profile(
-        self, user_id: UUID, first_name: str | None, last_name: str | None
-    ) -> None: ...
+    async def update_profile(self, user_id: UUID, **fields: str | None) -> None:
+        """Set the given profile fields (first_name, last_name, phone, address)."""
+        ...
 
     async def list_by_tenant(
         self,

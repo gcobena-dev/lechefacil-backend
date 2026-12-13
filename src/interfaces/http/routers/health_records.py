@@ -113,6 +113,7 @@ async def bulk_create_health_records_endpoint(
         medication=payload.medication,
         duration_days=payload.duration_days,
         withdrawal_days=payload.withdrawal_days,
+        meat_withdrawal_days=payload.meat_withdrawal_days,
         recorded_by=context.user_id,
         protocol_id=payload.protocol_id,
     )
@@ -150,6 +151,7 @@ async def create_health_record_endpoint(
         medication=payload.medication,
         duration_days=payload.duration_days,
         withdrawal_days=payload.withdrawal_days,
+        meat_withdrawal_days=payload.meat_withdrawal_days,
         recorded_by=context.user_id,
         protocol_id=payload.protocol_id,
     )

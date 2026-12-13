@@ -3,45 +3,47 @@ from __future__ import annotations
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from alembic import context
 from src.config.settings import get_settings
 from src.infrastructure.db.base import Base
 from src.infrastructure.db.migration_schema import prepare_schema
 from src.infrastructure.db.orm import (
     access_request,  # noqa: F401
     animal,  # noqa: F401
+    animal_certificate,  # noqa: F401
+    animal_event,  # noqa: F401
+    animal_parentage,  # noqa: F401
     animal_status,  # noqa: F401
+    animal_weight,  # noqa: F401
     attachment,  # noqa: F401
     breed,  # noqa: F401
     buyer,  # noqa: F401
+    farm_cost,  # noqa: F401
+    grazing,  # noqa: F401
+    health_protocol,  # noqa: F401
+    health_record,  # noqa: F401
+    insemination,  # noqa: F401
+    lactation,  # noqa: F401
+    livestock_price,  # noqa: F401
+    livestock_trade,  # noqa: F401
     lot,  # noqa: F401
     membership,  # noqa: F401
     milk_delivery,  # noqa: F401
     milk_price,  # noqa: F401
     milk_production,  # noqa: F401
-    tenant_config,  # noqa: F401
-    user,  # noqa: F401
-    animal_event,  # noqa: F401
-    animal_parentage,  # noqa: F401
-    animal_certificate,  # noqa: F401
-    lactation,  # noqa: F401
     notification,  # noqa: F401
     one_time_token,  # noqa: F401
-    health_record,  # noqa: F401
-    sire_catalog,  # noqa: F401
-    semen_inventory,  # noqa: F401
-    insemination,  # noqa: F401
     scale_device,  # noqa: F401
     scale_device_record,  # noqa: F401
     scheduled_alert_log,  # noqa: F401
-    health_protocol,  # noqa: F401
+    semen_inventory,  # noqa: F401
+    sire_catalog,  # noqa: F401
+    tenant_config,  # noqa: F401
     udder_test,  # noqa: F401
-    farm_cost,  # noqa: F401
-    animal_weight,  # noqa: F401
-    grazing,  # noqa: F401
+    user,  # noqa: F401
 )
 
 config = context.config

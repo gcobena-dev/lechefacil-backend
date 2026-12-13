@@ -240,6 +240,12 @@ def create_app(
     from src.interfaces.http.routers import grazing as grazing_router
 
     api.include_router(grazing_router.router)
+    from src.interfaces.http.routers import livestock_trades as livestock_trades_router
+
+    api.include_router(livestock_trades_router.router)
+    from src.interfaces.http.routers import livestock_prices as livestock_prices_router
+
+    api.include_router(livestock_prices_router.router)
     from src.interfaces.http.routers import weights as weights_router
 
     api.include_router(weights_router.router)

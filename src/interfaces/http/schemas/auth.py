@@ -29,6 +29,8 @@ class MeResponse(BaseModel):
     email: EmailStr
     first_name: str | None = None
     last_name: str | None = None
+    phone: str | None = None
+    address: str | None = None
     active_tenant: UUID
     active_role: Role
     memberships: list[MembershipSchema]
@@ -200,11 +202,17 @@ class SetPasswordResponse(BaseModel):
 
 
 class UpdateProfileRequest(BaseModel):
-    first_name: str | None = None
-    last_name: str | None = None
+    """Only the fields sent change; null clears one."""
+
+    first_name: str | None = Field(default=None, max_length=150)
+    last_name: str | None = Field(default=None, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=300)
 
 
 class UpdateProfileResponse(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
+    phone: str | None = None
+    address: str | None = None
     message: str

@@ -13,6 +13,8 @@ class AnimalRepository(Protocol):
 
     async def get_many(self, tenant_id: UUID, animal_ids) -> dict[UUID, Animal]: ...
 
+    async def taken_tags(self, tenant_id: UUID, tags: list[str]) -> set[str]: ...
+
     async def list(
         self,
         tenant_id: UUID,

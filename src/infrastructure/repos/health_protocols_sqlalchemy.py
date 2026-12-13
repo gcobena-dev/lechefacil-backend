@@ -22,6 +22,7 @@ _FIELDS = (
     "min_age_months",
     "max_age_months",
     "withdrawal_days",
+    "meat_withdrawal_days",
     "active",
     "notes",
     "deleted_at",

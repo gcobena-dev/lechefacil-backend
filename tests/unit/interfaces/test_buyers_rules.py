@@ -121,7 +121,7 @@ async def test_delivery_update_keeps_its_buyer_even_if_deactivated_later(farm):
 )
 async def test_list_buyers_lists_all_by_default(farm, params, names):
     factory, *_ = farm
-    kwargs = {"active_only": None, "include_inactive": None, **params}
+    kwargs = {"active_only": None, "include_inactive": None, "role": None, **params}
     async with SQLAlchemyUnitOfWork(factory) as uow:
         out = await list_buyers(**kwargs, context=_ctx(), uow=uow)
     assert [b.name for b in out] == names

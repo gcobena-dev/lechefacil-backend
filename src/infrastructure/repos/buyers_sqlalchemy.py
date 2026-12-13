@@ -25,6 +25,7 @@ class BuyersSQLAlchemyRepository(BuyersRepository):
             contact=orm.contact,
             is_active=orm.is_active,
             quality_rules=orm.quality_rules,
+            roles=list(orm.roles or ["MILK"]),
             deleted_at=orm.deleted_at,
             created_at=orm.created_at,
             updated_at=orm.updated_at,
@@ -40,6 +41,7 @@ class BuyersSQLAlchemyRepository(BuyersRepository):
             contact=buyer.contact,
             is_active=buyer.is_active,
             quality_rules=buyer.quality_rules,
+            roles=buyer.roles,
             deleted_at=buyer.deleted_at,
             created_at=buyer.created_at,
             updated_at=buyer.updated_at,
@@ -52,7 +54,9 @@ class BuyersSQLAlchemyRepository(BuyersRepository):
             raise ConflictError("Buyer name already exists") from exc
         return self._to_domain(orm)
 
-    async def list(self, tenant_id: UUID, *, include_inactive: bool = True) -> list[Buyer]:
+    async def list(
+        self, tenant_id: UUID, *, include_inactive: bool = True, role: str | None = None
+    ) -> list[Buyer]:
         stmt = select(BuyerORM).where(
             BuyerORM.tenant_id == tenant_id, BuyerORM.deleted_at.is_(None)
         )
@@ -60,7 +64,9 @@ class BuyersSQLAlchemyRepository(BuyersRepository):
             stmt = stmt.where(BuyerORM.is_active.is_(True))
         stmt = stmt.order_by(BuyerORM.name)
         result = await self.session.execute(stmt)
-        return [self._to_domain(r) for r in result.scalars().all()]
+        items = [self._to_domain(r) for r in result.scalars().all()]
+        # A JSON list: filtered here, the same on PostgreSQL and SQLite.
+        return [b for b in items if role in b.roles] if role else items
 
     async def get(self, tenant_id: UUID, buyer_id: UUID) -> Buyer | None:
         stmt = select(BuyerORM).where(

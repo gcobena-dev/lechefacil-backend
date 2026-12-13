@@ -88,6 +88,7 @@ class AnimalORM(Base):
     )
     external_sire_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     external_sire_registry: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    purpose: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
     # Disposition fields
     disposition_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

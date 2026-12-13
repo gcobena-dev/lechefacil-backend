@@ -33,6 +33,7 @@ class HealthProtocolCreate(_ProtocolFields):
     min_age_months: int | None = Field(default=None, ge=0)
     max_age_months: int | None = Field(default=None, ge=0)
     withdrawal_days: int | None = Field(default=None, ge=0)
+    meat_withdrawal_days: int | None = Field(default=None, ge=0)
     active: bool = True
     notes: str | None = None
 
@@ -47,6 +48,7 @@ class HealthProtocolUpdate(_ProtocolFields):
     min_age_months: int | None = Field(default=None, ge=0)
     max_age_months: int | None = Field(default=None, ge=0)
     withdrawal_days: int | None = Field(default=None, ge=0)
+    meat_withdrawal_days: int | None = Field(default=None, ge=0)
     active: bool | None = None
     notes: str | None = None
 
@@ -64,6 +66,7 @@ class HealthProtocolResponse(BaseModel):
     min_age_months: int | None
     max_age_months: int | None
     withdrawal_days: int | None
+    meat_withdrawal_days: int | None = None
     active: bool
     notes: str | None
     created_at: datetime
