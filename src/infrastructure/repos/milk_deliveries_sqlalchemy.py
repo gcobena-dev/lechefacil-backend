@@ -109,16 +109,30 @@ class MilkDeliveriesSQLAlchemyRepository(MilkDeliveriesRepository):
         result = await self.session.execute(select(MilkDeliveryORM).where(and_(*conds)))
         return [self._to_domain(r) for r in result.scalars().all()]
 
-    async def update(self, tenant_id: UUID, delivery_id: UUID, data: dict) -> MilkDelivery | None:
+    async def update(
+        self,
+        tenant_id: UUID,
+        delivery_id: UUID,
+        data: dict,
+        *,
+        expected_version: int | None = None,
+    ) -> MilkDelivery | None:
+        """Apply `data`; with `expected_version`, only if the row is still at it.
+
+        The version check sits in the same statement as the write, so two edits
+        of the same delivery can't both pass it.
+        """
+        conditions = [
+            MilkDeliveryORM.tenant_id == tenant_id,
+            MilkDeliveryORM.id == delivery_id,
+            MilkDeliveryORM.deleted_at.is_(None),
+        ]
+        values = dict(data)
+        if expected_version is not None:
+            conditions.append(MilkDeliveryORM.version == expected_version)
+            values["version"] = expected_version + 1
         stmt = (
-            update(MilkDeliveryORM)
-            .where(
-                MilkDeliveryORM.tenant_id == tenant_id,
-                MilkDeliveryORM.id == delivery_id,
-                MilkDeliveryORM.deleted_at.is_(None),
-            )
-            .values(**data)
-            .returning(MilkDeliveryORM)
+            update(MilkDeliveryORM).where(*conditions).values(**values).returning(MilkDeliveryORM)
         )
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()

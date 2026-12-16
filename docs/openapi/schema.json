@@ -4855,6 +4855,7 @@
           "milk-deliveries"
         ],
         "summary": "Update Delivery",
+        "description": "Edit a delivery (ADMIN, MANAGER).\n\n- `version` must be the delivery's current version, or **409** (someone\n  else edited it first); each edit bumps it.\n- `date_time` moving the delivery to **another day**: ADMIN only (**403**\n  otherwise) and never a future day (**422**). The time can stay the same.\n- Changing the day, buyer or volume re-prices the delivery with the price\n  configured for its day (`price_snapshot`, `amount`).\n- `notes` or a quality result sent as `null` clears it.",
         "operationId": "update_delivery_api_v1_milk_deliveries__delivery_id__put",
         "parameters": [
           {
@@ -20155,7 +20156,8 @@
         "properties": {
           "version": {
             "type": "integer",
-            "title": "Version"
+            "title": "Version",
+            "description": "The delivery's current version; a stale one answers 409"
           },
           "date_time": {
             "anyOf": [
@@ -20167,7 +20169,8 @@
                 "type": "null"
               }
             ],
-            "title": "Date Time"
+            "title": "Date Time",
+            "description": "New date and time. Moving it to another day: ADMIN only, never a future day"
           },
           "volume_l": {
             "anyOf": [

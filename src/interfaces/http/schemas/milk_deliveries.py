@@ -24,8 +24,11 @@ class MilkDeliveryCreate(BaseModel):
 
 
 class MilkDeliveryUpdate(BaseModel):
-    version: int
-    date_time: datetime | None = None
+    version: int = Field(description="The delivery's current version; a stale one answers 409")
+    date_time: datetime | None = Field(
+        default=None,
+        description="New date and time. Moving it to another day: ADMIN only, never a future day",
+    )
     volume_l: Decimal | None = Field(default=None, gt=0)
     buyer_id: UUID | None = None
     notes: str | None = None

@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 
-from src.application.errors import NotFound, PermissionDenied, ValidationError
+from src.application.errors import ConflictError, NotFound, PermissionDenied, ValidationError
 from src.application.events.dispatcher import dispatch_events
 from src.application.events.models import DeliveryRecordedEvent
 from src.application.patching import resolve_patch
@@ -16,6 +16,7 @@ from src.application.services.milk_pricing import (
 )
 from src.application.services.milk_quality import delivery_quality, rules_by_buyer
 from src.domain.models.milk_delivery import MilkDelivery
+from src.domain.value_objects.role import Role
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import (
     get_auth_context,
@@ -186,17 +187,47 @@ async def update_delivery(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a delivery (ADMIN, MANAGER).
+
+    - `version` must be the delivery's current version, or **409** (someone
+      else edited it first); each edit bumps it.
+    - `date_time` moving the delivery to **another day**: ADMIN only (**403**
+      otherwise) and never a future day (**422**). The time can stay the same.
+    - Changing the day, buyer or volume re-prices the delivery with the price
+      configured for its day (`price_snapshot`, `amount`).
+    - `notes` or a quality result sent as `null` clears it.
+    """
     if not context.role.can_update():
         raise PermissionDenied("Role not allowed to update deliveries")
     from uuid import UUID as _UUID
+
+    existing = await uow.milk_deliveries.get(context.tenant_id, _UUID(delivery_id))
+    if not existing:
+        raise NotFound("Delivery not found")
+    if payload.version != existing.version:
+        raise ConflictError(
+            "La entrega fue modificada por otra persona. Vuelve a abrirla para ver los cambios.",
+            details={"reason": "stale_version", "current_version": existing.version},
+        )
 
     updates: dict = {}
     if payload.date_time is not None:
         dt = payload.date_time
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
-        updates["date_time"] = dt
-        updates["date"] = local_date(dt)
+        new_day = local_date(dt)
+        if new_day != existing.date:
+            # Moving a delivery to another day changes the day's reconciliation
+            # and, across months, the monthly reports: only the farm's admin.
+            if context.role is not Role.ADMIN:
+                raise PermissionDenied(
+                    "Solo un administrador puede cambiar la fecha de una entrega"
+                )
+            if new_day > local_today():
+                raise ValidationError("La fecha de la entrega no puede ser futura")
+        if dt != existing.date_time:
+            updates["date_time"] = dt
+            updates["date"] = new_day
     # `notes` reached the schema but never the update, so the note typed in the
     # edit dialog was silently dropped. `buyer_id` is NOT NULL here.
     updates.update(
@@ -207,11 +238,9 @@ async def update_delivery(
             nullable={"notes", *QUALITY_FIELDS},
         )
     )
-    # If buyer/date/volume changed, recompute snapshot/amount
+    # If buyer/date/volume changed, recompute snapshot/amount with the price
+    # configured for the (new) day.
     if {"date_time", "buyer_id", "volume_l"} & updates.keys():
-        existing = await uow.milk_deliveries.get(context.tenant_id, _UUID(delivery_id))
-        if not existing:
-            raise NotFound("Delivery not found")
         if updates.get("buyer_id", existing.buyer_id) != existing.buyer_id:
             # Same rule as create: a buyer of this farm that is still active.
             await _active_buyer(uow, context.tenant_id, updates["buyer_id"])
@@ -230,9 +259,18 @@ async def update_delivery(
         updates["price_snapshot"] = price
         updates["currency"] = currency
         updates["amount"] = _round2(vol * price)
-    updated = await uow.milk_deliveries.update(context.tenant_id, _UUID(delivery_id), updates)
+    updated = await uow.milk_deliveries.update(
+        context.tenant_id, _UUID(delivery_id), updates, expected_version=payload.version
+    )
     if not updated:
-        raise NotFound("Delivery not found")
+        # Gone, or edited by someone else between the read above and this write.
+        current = await uow.milk_deliveries.get(context.tenant_id, _UUID(delivery_id))
+        if current is None:
+            raise NotFound("Delivery not found")
+        raise ConflictError(
+            "La entrega fue modificada por otra persona. Vuelve a abrirla para ver los cambios.",
+            details={"reason": "stale_version", "current_version": current.version},
+        )
     await uow.commit()
     return to_response(updated, await _buyer_rules(uow, context.tenant_id, updated.buyer_id))
 

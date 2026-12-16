@@ -22,7 +22,12 @@ class MilkDeliveriesRepository(Protocol):
         buyer_id: UUID | None,
     ) -> list[MilkDelivery]: ...
     async def update(
-        self, tenant_id: UUID, delivery_id: UUID, data: dict
+        self,
+        tenant_id: UUID,
+        delivery_id: UUID,
+        data: dict,
+        *,
+        expected_version: int | None = None,
     ) -> MilkDelivery | None: ...
     async def delete(self, tenant_id: UUID, delivery_id: UUID) -> bool: ...
     async def summarize(
