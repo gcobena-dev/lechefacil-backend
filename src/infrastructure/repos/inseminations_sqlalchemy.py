@@ -263,6 +263,24 @@ class InseminationsSQLAlchemyRepository:
         orm = result.scalar_one_or_none()
         return self._to_domain(orm) if orm else None
 
+    async def list_confirmed_unlinked(
+        self,
+        tenant_id: UUID,
+        animal_id: UUID,
+    ) -> list[Insemination]:
+        """CONFIRMED services of an animal not yet linked to a calving, newest first."""
+        stmt = (
+            select(InseminationORM)
+            .where(InseminationORM.tenant_id == tenant_id)
+            .where(InseminationORM.animal_id == animal_id)
+            .where(InseminationORM.pregnancy_status == PregnancyStatus.CONFIRMED.value)
+            .where(InseminationORM.calving_event_id.is_(None))
+            .where(InseminationORM.deleted_at.is_(None))
+            .order_by(InseminationORM.service_date.desc())
+        )
+        result = await self.session.execute(stmt)
+        return [self._to_domain(orm) for orm in result.scalars().all()]
+
     async def list_pending_before(
         self,
         tenant_id: UUID,

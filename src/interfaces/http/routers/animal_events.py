@@ -36,7 +36,11 @@ async def create_animal_event(
     """Register a new event for an animal.
 
     Event types:
-    - CALVING: Closes current lactation and opens a new one, sets status to LACTATING
+    - CALVING: Closes current lactation and opens a new one, sets status to LACTATING.
+      Credits the service that produced the calving: the latest CONFIRMED (or else
+      PENDING) service 240-310 days before it; earlier pending services close as OPEN.
+      With `data.calf`, creates the calf, whose sire is that service's bull unless
+      the payload gives one
     - DRY_OFF: Closes current lactation, sets status to DRY
     - SALE/DEATH/CULL: Sets disposition fields and blocks future productions
     - SERVICE/EMBRYO_TRANSFER: Records breeding/service information

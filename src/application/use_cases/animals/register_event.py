@@ -107,6 +107,12 @@ async def _close_open_lactation(
     return await uow.lactations.update(open_lactation)
 
 
+def _fits_gestation(insemination: Insemination, calving_at: datetime) -> bool:
+    """Whether a calving on `calving_at` can come from this service."""
+    gestation_days = (local_date(calving_at) - local_date(insemination.service_date)).days
+    return MIN_GESTATION_DAYS <= gestation_days <= MAX_GESTATION_DAYS
+
+
 async def _resolve_inseminations_on_calving(
     uow: UnitOfWork,
     tenant_id: UUID,
@@ -124,6 +130,11 @@ async def _resolve_inseminations_on_calving(
     with the pregnancy (CONFIRMED and linked to the calving event); any earlier
     service still pending is closed as OPEN, since it clearly did not take.
 
+    A CONFIRMED service is only credited when its gestation fits this calving
+    too: a past calving registered late must not take the pregnancy the cow is
+    carrying now, or her real calving would later find no service and the calf
+    would get no sire.
+
     Returns the service credited with the calving, if any: its bull is the
     calf's sire. The state of every service it changes is appended, as it was
     before, to `touched`.
@@ -132,8 +143,16 @@ async def _resolve_inseminations_on_calving(
     if touched is None:
         touched = []
 
-    # An already-CONFIRMED service is the pregnancy on record: just link it.
-    confirmed = await uow.inseminations.get_latest_confirmed(tenant_id, animal.id)
+    # An already-CONFIRMED service whose gestation fits is the pregnancy on
+    # record: just link it.
+    confirmed = next(
+        (
+            ins
+            for ins in await uow.inseminations.list_confirmed_unlinked(tenant_id, animal.id)
+            if _fits_gestation(ins, calving_at)
+        ),
+        None,
+    )
     if confirmed:
         touched.append(insemination_state(confirmed))
         confirmed.calving_event_id = event.id
@@ -144,8 +163,7 @@ async def _resolve_inseminations_on_calving(
     credited = confirmed
     for insemination in pending:
         touched.append(insemination_state(insemination))
-        gestation_days = (local_date(calving_at) - local_date(insemination.service_date)).days
-        if credited is None and MIN_GESTATION_DAYS <= gestation_days <= MAX_GESTATION_DAYS:
+        if credited is None and _fits_gestation(insemination, calving_at):
             insemination.confirm_pregnancy(check_date=calving_at)
             insemination.calving_event_id = event.id
             credited = insemination

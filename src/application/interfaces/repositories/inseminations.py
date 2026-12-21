@@ -52,6 +52,12 @@ class InseminationsRepository(Protocol):
         animal_id: UUID,
     ) -> Insemination | None: ...
 
+    async def list_confirmed_unlinked(
+        self,
+        tenant_id: UUID,
+        animal_id: UUID,
+    ) -> list[Insemination]: ...
+
     async def get_by_service_event_ids(
         self, tenant_id: UUID, event_ids: list[UUID]
     ) -> dict[UUID, Insemination]: ...

@@ -1813,7 +1813,7 @@
           "animal-events"
         ],
         "summary": "Create Animal Event",
-        "description": "Register a new event for an animal.\n\nEvent types:\n- CALVING: Closes current lactation and opens a new one, sets status to LACTATING\n- DRY_OFF: Closes current lactation, sets status to DRY\n- SALE/DEATH/CULL: Sets disposition fields and blocks future productions\n- SERVICE/EMBRYO_TRANSFER: Records breeding/service information\n- BIRTH: Creates calf and parentage records\n- ABORTION: Records pregnancy loss\n- TRANSFER: Records location/lot changes",
+        "description": "Register a new event for an animal.\n\nEvent types:\n- CALVING: Closes current lactation and opens a new one, sets status to LACTATING.\n  Credits the service that produced the calving: the latest CONFIRMED (or else\n  PENDING) service 240-310 days before it; earlier pending services close as OPEN.\n  With `data.calf`, creates the calf, whose sire is that service's bull unless\n  the payload gives one\n- DRY_OFF: Closes current lactation, sets status to DRY\n- SALE/DEATH/CULL: Sets disposition fields and blocks future productions\n- SERVICE/EMBRYO_TRANSFER: Records breeding/service information\n- BIRTH: Creates calf and parentage records\n- ABORTION: Records pregnancy loss\n- TRANSFER: Records location/lot changes",
         "operationId": "create_animal_event_api_v1_animals__animal_id__events_post",
         "parameters": [
           {
