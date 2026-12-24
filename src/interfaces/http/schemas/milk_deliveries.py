@@ -52,9 +52,10 @@ class MilkDeliveryResponse(BaseModel):
     date_time: datetime
     volume_l: Decimal
     buyer_id: UUID
-    price_snapshot: Decimal
+    #: Money is None for the roles that cannot see it (interfaces/http/money.py).
+    price_snapshot: Decimal | None
     currency: str
-    amount: Decimal
+    amount: Decimal | None
     notes: str | None
     client_request_id: UUID | None = None
     recorded_by: UUID | None = None
@@ -63,8 +64,8 @@ class MilkDeliveryResponse(BaseModel):
     scc: int | None = None
     bacteria_ufc: int | None = None
     #: Computed live from the buyer's quality_rules (0 without rules or results).
-    quality_adjustment_per_liter: Decimal = Decimal("0")
-    quality_adjustment_total: Decimal = Decimal("0")
+    quality_adjustment_per_liter: Decimal | None = Decimal("0")
+    quality_adjustment_total: Decimal | None = Decimal("0")
     amount_with_quality: Decimal | None = None
     quality_adjustment_detail: QualityAdjustmentDetail | None = None
     version: int
@@ -75,7 +76,7 @@ class MilkDeliveryResponse(BaseModel):
 class DeliverySummaryItem(BaseModel):
     period: str
     total_liters: Decimal
-    total_amount: Decimal
+    total_amount: Decimal | None
 
 
 class ReconciliationRow(BaseModel):
@@ -86,9 +87,9 @@ class ReconciliationRow(BaseModel):
     delivered: Decimal
     #: sellable - delivered (> 0: sellable milk not delivered)
     difference: Decimal
-    delivered_amount: Decimal = Decimal("0")
-    quality_adjustment: Decimal = Decimal("0")
-    delivered_amount_with_quality: Decimal = Decimal("0")
+    delivered_amount: Decimal | None = Decimal("0")
+    quality_adjustment: Decimal | None = Decimal("0")
+    delivered_amount_with_quality: Decimal | None = Decimal("0")
 
 
 class ReconciliationTotals(BaseModel):
@@ -97,9 +98,9 @@ class ReconciliationTotals(BaseModel):
     sellable: Decimal
     delivered: Decimal
     difference: Decimal
-    delivered_amount: Decimal = Decimal("0")
-    quality_adjustment: Decimal = Decimal("0")
-    delivered_amount_with_quality: Decimal = Decimal("0")
+    delivered_amount: Decimal | None = Decimal("0")
+    quality_adjustment: Decimal | None = Decimal("0")
+    delivered_amount_with_quality: Decimal | None = Decimal("0")
 
 
 class ReconciliationResponse(BaseModel):

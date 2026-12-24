@@ -6,6 +6,7 @@ from src.application.errors import PermissionDenied, ValidationError
 from src.domain.models.tenant_config import TenantConfig
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.money import hide_money
 from src.interfaces.http.schemas.tenant_settings import (
     TenantBillingResponse,
     TenantBillingSettings,
@@ -31,7 +32,7 @@ async def get_billing_settings(
         cfg = TenantConfig(tenant_id=context.tenant_id)
         cfg = await uow.tenant_config.upsert(cfg)
         await uow.commit()
-    return TenantBillingResponse.model_validate(cfg)
+    return hide_money(TenantBillingResponse.model_validate(cfg), context.role)
 
 
 @router.put("/billing", response_model=TenantBillingResponse)

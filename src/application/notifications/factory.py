@@ -50,7 +50,7 @@ def build_notification(ntype: str, **kwargs: Any) -> BuiltNotification:
     if ntype == NotificationType.DELIVERY_RECORDED:
         buyer_name: str = kwargs.get("buyer_name", "Comprador")
         volume_l: str | float | int = kwargs.get("volume_l", "0")
-        amount: str | float | int = kwargs.get("amount", "0")
+        amount: str | float | int | None = kwargs.get("amount")
         currency: str = kwargs.get("currency", "USD")
         delivery_id = kwargs.get("delivery_id")
         buyer_id = kwargs.get("buyer_id")
@@ -58,7 +58,9 @@ def build_notification(ntype: str, **kwargs: Any) -> BuiltNotification:
         title_suffix = format_day_date(d)
         actor: str | None = _short_label(kwargs.get("actor_label"))
         title = f"🚚 Entrega registrada {title_suffix}"
-        message = f"Se entregaron {_fmt(volume_l)}L por {currency} {_fmt(amount, 2)}"
+        message = f"Se entregaron {_fmt(volume_l)}L"
+        if amount is not None:
+            message += f" por {currency} {_fmt(amount, 2)}"
         if actor:
             message += f" • por {actor}"
         data = {
@@ -66,7 +68,7 @@ def build_notification(ntype: str, **kwargs: Any) -> BuiltNotification:
             "buyer_id": str(buyer_id) if buyer_id is not None else None,
             "buyer_name": buyer_name,
             "volume_l": str(volume_l),
-            "amount": str(amount),
+            "amount": str(amount) if amount is not None else None,
             "currency": currency,
             "date": str(d) if d is not None else None,
             "actor": actor,

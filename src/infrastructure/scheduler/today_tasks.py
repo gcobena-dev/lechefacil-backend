@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.notifications.factory import build_notification
 from src.application.notifications.types import NotificationType
 from src.application.services.today import TodayItem, build_today
+from src.domain.value_objects.role import Role
 from src.infrastructure.db.orm.animal import AnimalORM
 from src.infrastructure.db.orm.scheduled_alert_log import ScheduledAlertLogORM
 from src.infrastructure.db.session import SQLAlchemyUnitOfWork
@@ -123,8 +124,16 @@ async def _claim(session: AsyncSession, ntype: str, tenant_id: UUID, keys) -> se
     return fresh
 
 
+#: Alerts that are not for every role: milkings do not concern the vet, and
+#: only admins manage the scales.
+ALERT_ROLES = {
+    NotificationType.MILKING_NOT_RECORDED: Role.can_see_farm_reports,
+    NotificationType.SCALE_UNSYNCED: Role.can_manage_devices,
+}
+
+
 async def _send(session: AsyncSession, tenant_id: UUID, ntype: str, data: dict) -> None:
-    """Notify every user of the tenant (patched in tests)."""
+    """Notify the users of the tenant the alert is for (patched in tests)."""
     from src.infrastructure.repos.users_sqlalchemy import UsersSQLAlchemyRepository
     from src.infrastructure.scheduler.reproduction_tasks import _build_notification_service
 
@@ -134,7 +143,10 @@ async def _send(session: AsyncSession, tenant_id: UUID, ntype: str, data: dict) 
         tenant_id, page=1, limit=1000
     )
     service = _build_notification_service(session)
+    allow = ALERT_ROLES.get(ntype, Role.can_read)
     for uwr in users:
+        if not allow(Role(uwr.role)):
+            continue
         try:
             await service.send_notification(
                 tenant_id=tenant_id,

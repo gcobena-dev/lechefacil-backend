@@ -55,6 +55,15 @@ async def test_worker_creates_milk_delivery_with_price(
     body = deliv_resp.json()
     assert body["buyer_id"] == buyer["id"]
     assert body["currency"] == "USD"
-    assert body["price_snapshot"] == "0.5000"
-    expected_amount = _round2(volume * Decimal("0.5"))
-    assert body["amount"] == str(expected_amount)
+    # The price is applied, but a worker does not get to see it...
+    assert body["price_snapshot"] is None
+    assert body["amount"] is None
+
+    # ...the admin does
+    listed = await client.get(
+        "/api/v1/milk-deliveries/?date_from=2025-01-01&date_to=2025-01-01", headers=headers_admin
+    )
+    assert listed.status_code == 200, listed.text
+    [seen] = listed.json()
+    assert seen["price_snapshot"] == "0.5000"
+    assert seen["amount"] == str(_round2(volume * Decimal("0.5")))

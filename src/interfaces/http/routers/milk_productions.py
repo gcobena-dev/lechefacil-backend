@@ -30,11 +30,13 @@ from src.application.services.milk_withdrawal import in_withdrawal, load_withdra
 from src.application.use_cases.animals import auto_link_production_to_lactation
 from src.domain.models.milk_production import MilkProduction
 from src.domain.value_objects.owner_type import OwnerType
+from src.domain.value_objects.role import Role
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import (
     get_auth_context,
     get_uow,
 )
+from src.interfaces.http.money import hide_money
 from src.interfaces.http.schemas.attachments import PresignUploadRequest, PresignUploadResponse
 from src.interfaces.http.schemas.milk_productions import (
     MilkProductionCreate,
@@ -79,7 +81,9 @@ async def _find_same_shift(uow, tenant_id: UUID, animal_id: UUID, day: DtDate, s
     return next((e for e in existing_same if (e.shift or shift_of(e.date_time)) == shift_val), None)
 
 
-async def with_withdrawal_flag(uow, tenant_id: UUID, items) -> list[MilkProductionResponse]:
+async def with_withdrawal_flag(
+    uow, tenant_id: UUID, items, role: Role
+) -> list[MilkProductionResponse]:
     """Responses with `in_withdrawal` computed live (one query for the batch)."""
     responses = [
         r if isinstance(r, MilkProductionResponse) else MilkProductionResponse.model_validate(r)
@@ -93,6 +97,7 @@ async def with_withdrawal_flag(uow, tenant_id: UUID, items) -> list[MilkProducti
     )
     for r, day in zip(responses, days, strict=True):
         r.in_withdrawal = in_withdrawal(spans, r.animal_id, day)
+        hide_money(r, role)
     return responses
 
 
@@ -143,14 +148,14 @@ async def list_productions(
         from src.infrastructure.export.xlsx import xlsx_response
         from src.interfaces.http.exports import productions_sheet
 
-        rows = await with_withdrawal_flag(uow, context.tenant_id, items)
+        rows = await with_withdrawal_flag(uow, context.tenant_id, items, context.role)
         animals = await uow.animals.get_many(
             context.tenant_id, {p.animal_id for p in items if p.animal_id}
         )
         name = f"produccion_{df or 'inicio'}_{dt or 'hoy'}"
-        return xlsx_response(name, [productions_sheet(rows, animals)])
+        return xlsx_response(name, [productions_sheet(rows, animals, context.role.can_see_money())])
     return MilkProductionListResponse(
-        items=await with_withdrawal_flag(uow, context.tenant_id, items),
+        items=await with_withdrawal_flag(uow, context.tenant_id, items, context.role),
         total=total,
         limit=limit,
         offset=offset,
@@ -181,7 +186,7 @@ async def create_production(
         )
         if prior is not None:
             response.status_code = status.HTTP_200_OK
-            return (await with_withdrawal_flag(uow, context.tenant_id, [prior]))[0]
+            return (await with_withdrawal_flag(uow, context.tenant_id, [prior], context.role))[0]
 
     await ensure_milkable_animal(uow, context.tenant_id, payload.animal_id)
 
@@ -279,7 +284,7 @@ async def create_production(
     session_factory = getattr(request.app.state, "session_factory", None)
     if session_factory is not None:
         background_tasks.add_task(dispatch_events, session_factory, events)
-    return (await with_withdrawal_flag(uow, context.tenant_id, [created]))[0]
+    return (await with_withdrawal_flag(uow, context.tenant_id, [created], context.role))[0]
 
 
 @router.post(
@@ -429,7 +434,7 @@ async def create_productions_bulk(
         session_factory = getattr(request.app.state, "session_factory", None)
         if session_factory is not None:
             background_tasks.add_task(dispatch_events, session_factory, events)
-    results = await with_withdrawal_flag(uow, context.tenant_id, results)
+    results = await with_withdrawal_flag(uow, context.tenant_id, results, context.role)
     return MilkProductionsBulkResponse(items=results, skipped=skipped)
 
 
@@ -524,7 +529,7 @@ async def update_production(
     if not updated:
         raise NotFound("Production not found")
     await uow.commit()
-    return (await with_withdrawal_flag(uow, context.tenant_id, [updated]))[0]
+    return (await with_withdrawal_flag(uow, context.tenant_id, [updated], context.role))[0]
 
 
 @router.delete("/{production_id}", status_code=status.HTTP_204_NO_CONTENT)

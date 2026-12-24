@@ -165,7 +165,7 @@ def _jsonable(obj):
 
 
 async def generate_health_report(
-    service, tenant_id: UUID, request: ReportRequest, uow
+    service, tenant_id: UUID, request: ReportRequest, uow, include_cost: bool = True
 ) -> ReportResponse:
     animal_ids = await service._get_filtered_animal_ids(tenant_id, request, uow)
     data = await build_health_report_data(
@@ -175,6 +175,10 @@ async def generate_health_report(
         request.date_to,
         set(animal_ids) if animal_ids is not None else None,
     )
+    if not include_cost:
+        for row in (data, *data["by_type"], *data["events"]):
+            row.pop("total_cost", None)
+            row.pop("cost", None)
     report_id = str(uuid.uuid4())
     name = f"salud_{request.date_from}_{request.date_to}"
     if request.format == "json":
@@ -195,7 +199,9 @@ async def generate_health_report(
             f"Período: {request.date_from:%d/%m/%Y} - {request.date_to:%d/%m/%Y}",
         )
     )
-    kpis = {"Eventos sanitarios": data["total_events"], "Costo total": data["total_cost"]}
+    kpis = {"Eventos sanitarios": data["total_events"]}
+    if include_cost:
+        kpis["Costo total"] = data["total_cost"]
     for t in data["by_type"]:
         kpis[t["label"]] = t["count"]
     kpis["En retiro de leche"] = len(data["active_withdrawals"])

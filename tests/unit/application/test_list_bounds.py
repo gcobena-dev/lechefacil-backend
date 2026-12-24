@@ -9,12 +9,14 @@ from uuid import uuid4
 import pytest
 
 from src.application.errors import ValidationError
+from src.domain.value_objects.role import Role
 from src.infrastructure.reports.report_service import ReportService
 from src.interfaces.http.routers import milk_deliveries
 from src.interfaces.http.schemas.reports import ReportFilters, ReportRequest
 from src.utils.datetime_tz import local_today
 
 TENANT = uuid4()
+CTX = SimpleNamespace(tenant_id=TENANT, role=Role.ADMIN)
 
 
 def _uow(animals=(), deliveries=()):
@@ -63,7 +65,7 @@ async def test_no_filter_means_every_animal():
 
 async def test_deliveries_without_dates_cover_the_last_month():
     uow, calls = _uow()
-    await milk_deliveries.list_deliveries(None, None, None, SimpleNamespace(tenant_id=TENANT), uow)
+    await milk_deliveries.list_deliveries(None, None, None, CTX, uow)
     assert calls["date_to"] == local_today()
     assert calls["date_from"] == local_today() - timedelta(days=31)
 
@@ -71,6 +73,4 @@ async def test_deliveries_without_dates_cover_the_last_month():
 async def test_deliveries_range_is_at_most_a_year():
     uow, _ = _uow()
     with pytest.raises(ValidationError):
-        await milk_deliveries.list_deliveries(
-            "2024-01-01", "2026-01-01", None, SimpleNamespace(tenant_id=TENANT), uow
-        )
+        await milk_deliveries.list_deliveries("2024-01-01", "2026-01-01", None, CTX, uow)

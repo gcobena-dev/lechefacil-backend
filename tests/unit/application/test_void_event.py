@@ -59,7 +59,7 @@ async def _register(factory, animal_id, type_, occurred_at, data=None):
         )
 
 
-async def _void(factory, animal_id, event_id, role=Role.MANAGER, reason="error de registro"):
+async def _void(factory, animal_id, event_id, role=Role.ADMIN, reason="error de registro"):
     async with uow_for(factory) as uow:
         return await void_event.execute(
             uow,

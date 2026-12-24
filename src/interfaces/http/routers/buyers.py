@@ -8,6 +8,7 @@ from src.application.errors import NotFound, PermissionDenied, ValidationError
 from src.domain.models.buyer import Buyer
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.money import hide_money
 from src.interfaces.http.schemas.buyers import BuyerCreate, BuyerResponse, BuyerUpdate
 
 router = APIRouter(prefix="/buyers", tags=["buyers"])
@@ -32,14 +33,14 @@ async def list_buyers(
     if active_only is None:
         active_only = include_inactive is False
     items = await uow.buyers.list(context.tenant_id, include_inactive=not active_only, role=role)
-    return [BuyerResponse.model_validate(item) for item in items]
+    return [hide_money(BuyerResponse.model_validate(item), context.role) for item in items]
 
 
 @router.post("/", response_model=BuyerResponse, status_code=status.HTTP_201_CREATED)
 async def create_buyer(
     payload: BuyerCreate, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
-    if not context.role.can_manage_catalogs():
+    if not context.role.can_manage_prices():
         raise PermissionDenied("Role not allowed to create buyers")
     buyer = Buyer.create(
         tenant_id=context.tenant_id,
@@ -66,7 +67,7 @@ async def update_buyer(
 ):
     """Edit a buyer. `{"is_active": false}` deactivates it (it is never deleted:
     its deliveries and prices keep pointing at it)."""
-    if not context.role.can_manage_catalogs():
+    if not context.role.can_manage_prices():
         raise PermissionDenied("Role not allowed to update buyers")
     # name and is_active are NOT NULL: a null there is ignored, not stored.
     data = {

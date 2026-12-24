@@ -16,10 +16,14 @@ from src.application.errors import PermissionDenied
 from src.domain.value_objects.role import Role
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.routers import (
+    animal_events,
     animals,
     auth,
+    buyers,
     dashboard,
     inseminations,
+    milk_deliveries,
+    milk_prices,
     reports,
     semen_inventory,
     sire_catalog,
@@ -36,10 +40,18 @@ def ctx(role: Role) -> AuthContext:
 
 
 def test_role_matrix():
-    assert {r for r in Role if r.can_see_money()} == {A, M}
+    assert {r for r in Role if r.can_see_money()} == {A}
+    assert {r for r in Role if r.can_manage_prices()} == {A}
+    assert {r for r in Role if r.can_manage_costs()} == {A}
+    assert {r for r in Role if r.can_register_event()} == {A}
+    assert {r for r in Role if r.can_void_event()} == {A}
+    assert {r for r in Role if r.can_manage_catalogs()} == {A, M}
+    assert {r for r in Role if r.can_see_farm_reports()} == {A, M, W}
     assert {r for r in Role if r.can_record_reproduction()} == {A, M, V}
     assert {r for r in Role if r.can_manage_sires()} == {A, M}
 
+
+EVENT = SimpleNamespace(type="CALVING", occurred_at=None, data=None)
 
 # (call, roles refused)
 CASES = {
@@ -68,11 +80,36 @@ CASES = {
         lambda c: auth.list_tenant_users_endpoint(str(TENANT), 1, 10, None, None, c, None),
         {M, W, V},
     ),
-    "financial report": (lambda c: reports.generate_financial_report(None, c, None), {W, V}),
-    "owner overview": (lambda c: dashboard.get_admin_overview(date.today(), c, None), {W, V}),
+    "financial report": (lambda c: reports.generate_financial_report(None, c, None), {M, W, V}),
+    "production report": (lambda c: reports.generate_production_report(None, None, c, None), {V}),
+    "animals report": (lambda c: reports.generate_animals_report(None, c, None), {V}),
+    "herd report": (
+        lambda c: reports.get_herd_report(date.today(), date.today(), "json", c, None),
+        {V},
+    ),
+    "export all reports": (
+        lambda c: reports.export_all_reports(date.today(), date.today(), None, "json", c, None),
+        {M, W, V},
+    ),
+    "list milk prices": (lambda c: milk_prices.list_prices(None, None, None, c, None), {M, W, V}),
+    "create milk price": (lambda c: milk_prices.create_price(None, c, None), {M, W, V}),
+    "create buyer": (lambda c: buyers.create_buyer(None, c, None), {M, W, V}),
+    "list deliveries": (
+        lambda c: milk_deliveries.list_deliveries(None, None, None, c, None),
+        {V},
+    ),
+    "reconciliation": (
+        lambda c: milk_deliveries.reconciliation(date.today(), date.today(), c, None),
+        {V},
+    ),
+    "register event": (
+        lambda c: animal_events.create_animal_event(uuid4(), EVENT, None, None, c, None),
+        {M, W, V},
+    ),
+    "owner overview": (lambda c: dashboard.get_admin_overview(date.today(), c, None), {M, W, V}),
     "animal value": (
         lambda c: animals.animal_value_for_date(uuid4(), "2026-12-01", c, None),
-        {W, V},
+        {M, W, V},
     ),
     "photo upload link": (
         lambda c: animals.presign_photo_upload(uuid4(), None, None, None, c, None),

@@ -10,7 +10,9 @@ from src.application.use_cases.reproduction import (
     list_semen_stock,
     update_semen_stock,
 )
+from src.domain.value_objects.role import Role
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.money import hide_money
 from src.interfaces.http.schemas.semen_inventory import (
     SemenInventoryAutocompleteResponse,
     SemenInventoryCreate,
@@ -38,7 +40,7 @@ async def add_semen_stock_endpoint(
         tank_id=payload.tank_id,
         canister_position=payload.canister_position,
         supplier=payload.supplier,
-        cost_per_straw=payload.cost_per_straw,
+        cost_per_straw=payload.cost_per_straw if context.role.can_see_money() else None,
         currency=payload.currency,
         purchase_date=payload.purchase_date,
         expiry_date=payload.expiry_date,
@@ -46,7 +48,7 @@ async def add_semen_stock_endpoint(
     )
     result = await add_semen_stock.execute(uow, context.tenant_id, input_data)
     await uow.commit()
-    return result
+    return hide_money(SemenInventoryResponse.model_validate(result), context.role)
 
 
 @router.get("", response_model=SemenInventoryListResponse)
@@ -70,7 +72,7 @@ async def list_semen_stock_endpoint(
         context.tenant_id, in_stock_only=True
     )
     return {
-        "items": await _with_sire(uow, context.tenant_id, result.items),
+        "items": await _with_sire(uow, context.tenant_id, result.items, context.role),
         "total": result.total,
         "limit": limit,
         "offset": offset,
@@ -95,7 +97,7 @@ async def get_semen_stock_endpoint(
     stock = await uow.semen_inventory.get(context.tenant_id, stock_id)
     if not stock:
         raise HTTPException(status_code=404, detail="Semen stock not found")
-    items = await _with_sire(uow, context.tenant_id, [stock])
+    items = await _with_sire(uow, context.tenant_id, [stock], context.role)
     return items[0]
 
 
@@ -108,14 +110,17 @@ async def update_semen_stock_endpoint(
 ):
     if not context.role.can_manage_sires():
         raise PermissionDenied("Role not allowed to manage sires or semen stock")
+    changes = payload.model_dump(exclude_unset=True)
+    if not context.role.can_see_money():
+        # The form of a role that cannot see the cost must not erase it.
+        changes.pop("cost_per_straw", None)
+        changes.pop("currency", None)
     input_data = update_semen_stock.UpdateSemenStockInput(
-        stock_id=stock_id,
-        **payload.model_dump(exclude_unset=True),
-        fields_set=frozenset(payload.model_fields_set),
+        stock_id=stock_id, **changes, fields_set=frozenset(changes)
     )
     result = await update_semen_stock.execute(uow, context.tenant_id, input_data)
     await uow.commit()
-    return result
+    return hide_money(SemenInventoryResponse.model_validate(result), context.role)
 
 
 @router.delete("/{stock_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -130,7 +135,9 @@ async def delete_semen_stock_endpoint(
     await uow.commit()
 
 
-async def _with_sire(uow, tenant_id: UUID, stocks: list) -> list[SemenInventoryResponse]:
+async def _with_sire(
+    uow, tenant_id: UUID, stocks: list, role: Role
+) -> list[SemenInventoryResponse]:
     """Attach the bull's name and code to each stock row.
 
     The whole catalog is fetched once (a tenant has a handful of bulls) instead
@@ -146,5 +153,5 @@ async def _with_sire(uow, tenant_id: UUID, stocks: list) -> list[SemenInventoryR
         if sire:
             item.sire_name = sire.name
             item.sire_code = sire.short_code or sire.registry_code
-        items.append(item)
+        items.append(hide_money(item, role))
     return items

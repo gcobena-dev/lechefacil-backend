@@ -8,6 +8,7 @@ from src.application.events.dispatcher import dispatch_events
 from src.application.use_cases.animals import list_events, register_event, void_event
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.money import hide_event_price
 from src.interfaces.http.schemas.animal_events import (
     AnimalEventCreate,
     AnimalEventEffects,
@@ -33,7 +34,7 @@ async def create_animal_event(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalEventEffects:
-    """Register a new event for an animal.
+    """Register a new event for an animal (ADMIN).
 
     Event types:
     - CALVING: Closes current lactation and opens a new one, sets status to LACTATING.
@@ -119,7 +120,10 @@ async def get_animal_events(
         per_page=per_page,
     )
     return AnimalEventsListResponse(
-        items=[AnimalEventResponse.model_validate(e) for e in result.items],
+        items=[
+            hide_event_price(AnimalEventResponse.model_validate(e), context.role)
+            for e in result.items
+        ],
         total=result.total,
         page=result.page,
         per_page=result.per_page,
@@ -139,7 +143,7 @@ async def void_animal_event(
 ) -> AnimalEventVoidResponse:
     """Void the animal's last (non-voided) event and undo its effects.
 
-    ADMIN and MANAGER only. The event stays on the timeline with `voided_at`,
+    ADMIN only. The event stays on the timeline with `voided_at`,
     `void_reason` and `voided_by`.
     """
     result = await void_event.execute(

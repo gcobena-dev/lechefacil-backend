@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from src.application.use_cases.animals import list_lactations
 from src.infrastructure.auth.context import AuthContext
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.money import hide_money
 from src.interfaces.http.schemas.analysis import (
     CurvePeak,
     CurvePoint,
@@ -56,7 +57,7 @@ async def get_animal_lactations(
         lactation_response.production_count = lm.production_count
         lactation_response.total_amount = lm.total_amount
         lactation_response.currency = lm.currency
-        items.append(lactation_response)
+        items.append(hide_money(lactation_response, context.role))
 
     return LactationsListResponse(items=items)
 
@@ -95,7 +96,7 @@ async def get_lactation(
         response.total_amount = metrics.total_amount
         response.currency = metrics.currency
 
-        return response
+        return hide_money(response, context.role)
 
 
 @router.get("/lactations/{lactation_id}/curve", response_model=LactationCurveResponse)

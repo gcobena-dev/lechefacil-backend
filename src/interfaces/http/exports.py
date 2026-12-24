@@ -107,7 +107,7 @@ def animals_sheet(items) -> Sheet:
     )
 
 
-def productions_sheet(items, animals: dict) -> Sheet:
+def productions_sheet(items, animals: dict, include_money: bool = False) -> Sheet:
     def animal(p):
         a = animals.get(p.animal_id)
         return a
@@ -122,8 +122,14 @@ def productions_sheet(items, animals: dict) -> Sheet:
             Column("Cantidad ingresada", "input_quantity", "number"),
             Column("Unidad", "input_unit"),
             Column("Litros", "volume_l", "number"),
-            Column("Precio por litro", "price_snapshot", "decimal4"),
-            Column("Valor", "amount", "money"),
+            *(
+                [
+                    Column("Precio por litro", "price_snapshot", "decimal4"),
+                    Column("Valor", "amount", "money"),
+                ]
+                if include_money
+                else []
+            ),
             Column("En retiro (descartar)", "in_withdrawal", "bool"),
             Column("Notas", "notes"),
         ],

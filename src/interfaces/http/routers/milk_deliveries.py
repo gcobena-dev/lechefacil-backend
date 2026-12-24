@@ -22,6 +22,7 @@ from src.interfaces.http.deps import (
     get_auth_context,
     get_uow,
 )
+from src.interfaces.http.money import hide_money
 from src.interfaces.http.schemas.milk_deliveries import (
     DeliverySummaryItem,
     MilkDeliveryCreate,
@@ -44,7 +45,7 @@ def _round2(x: Decimal) -> Decimal:
 QUALITY_FIELDS = ("fat_pct", "protein_pct", "scc", "bacteria_ufc")
 
 
-def to_response(delivery, rules) -> MilkDeliveryResponse:
+def to_response(delivery, rules, role: Role) -> MilkDeliveryResponse:
     """Delivery + its quality adjustment, computed live from the buyer's rules."""
     q = delivery_quality(delivery, rules)
     resp = MilkDeliveryResponse.model_validate(delivery)
@@ -54,7 +55,7 @@ def to_response(delivery, rules) -> MilkDeliveryResponse:
     resp.quality_adjustment_detail = QualityAdjustmentDetail(
         fat=q.detail.fat, protein=q.detail.protein, scc=q.detail.scc, ufc=q.detail.ufc
     )
-    return resp
+    return hide_money(resp, role)
 
 
 async def _active_buyer(uow, tenant_id, buyer_id):
@@ -80,6 +81,8 @@ async def list_deliveries(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_see_farm_reports():
+        raise PermissionDenied("Role not allowed to see milk deliveries")
     from datetime import timedelta
     from uuid import UUID as _UUID
 
@@ -99,7 +102,7 @@ async def list_deliveries(
         buyer_id=bid,
     )
     rules = rules_by_buyer(await uow.buyers.list(context.tenant_id))
-    return [to_response(item, rules.get(item.buyer_id)) for item in items]
+    return [to_response(item, rules.get(item.buyer_id), context.role) for item in items]
 
 
 @router.post("/", response_model=MilkDeliveryResponse, status_code=status.HTTP_201_CREATED)
@@ -122,7 +125,9 @@ async def create_delivery(
         )
         if prior is not None:
             response.status_code = status.HTTP_200_OK
-            return to_response(prior, await _buyer_rules(uow, context.tenant_id, prior.buyer_id))
+            return to_response(
+                prior, await _buyer_rules(uow, context.tenant_id, prior.buyer_id), context.role
+            )
     cfg = await get_or_create_tenant_config(uow, context.tenant_id)
     buyer_id = payload.buyer_id or cfg.default_buyer_id
     if buyer_id is None:
@@ -177,7 +182,7 @@ async def create_delivery(
         if session_factory is not None:
             background_tasks.add_task(dispatch_events, session_factory, events)
 
-    return to_response(created, rules_by_buyer([buyer]).get(buyer.id))
+    return to_response(created, rules_by_buyer([buyer]).get(buyer.id), context.role)
 
 
 @router.put("/{delivery_id}", response_model=MilkDeliveryResponse)
@@ -272,7 +277,9 @@ async def update_delivery(
             details={"reason": "stale_version", "current_version": current.version},
         )
     await uow.commit()
-    return to_response(updated, await _buyer_rules(uow, context.tenant_id, updated.buyer_id))
+    return to_response(
+        updated, await _buyer_rules(uow, context.tenant_id, updated.buyer_id), context.role
+    )
 
 
 @router.delete("/{delivery_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -299,6 +306,8 @@ async def summary(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    if not context.role.can_see_farm_reports():
+        raise PermissionDenied("Role not allowed to see milk deliveries")
     from uuid import UUID as _UUID
 
     df = DtDate.fromisoformat(date_from)
@@ -307,7 +316,7 @@ async def summary(
     rows = await uow.milk_deliveries.summarize(
         context.tenant_id, date_from=df, date_to=dt, buyer_id=bid, period=period
     )
-    return [DeliverySummaryItem(**r) for r in rows]
+    return [hide_money(DeliverySummaryItem(**r), context.role) for r in rows]
 
 
 @router.get("/reconciliation", response_model=ReconciliationResponse)
@@ -318,6 +327,8 @@ async def reconciliation(
     uow=Depends(get_uow),
 ):
     """Produced vs discarded (withdrawal) vs sellable vs delivered, per day and in total."""
+    if not context.role.can_see_farm_reports():
+        raise PermissionDenied("Role not allowed to see milk deliveries")
     from src.application.services.milk_withdrawal import (
         load_withdrawal_spans,
         milk_by_day,
@@ -368,7 +379,7 @@ async def reconciliation(
     def total(attr: str) -> Decimal:
         return _round2(sum((getattr(d, attr) for d in days), Decimal("0")))
 
-    return ReconciliationResponse(
+    result = ReconciliationResponse(
         date_from=date_from,
         date_to=date_to,
         days=rows,
@@ -385,3 +396,6 @@ async def reconciliation(
             ),
         ),
     )
+    for row in (*result.days, result.totals):
+        hide_money(row, context.role)
+    return result

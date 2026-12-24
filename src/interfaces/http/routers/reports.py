@@ -175,7 +175,7 @@ async def generate_production_report(
     uow=Depends(get_uow),
 ) -> ReportResponse:
     """Generate production report"""
-    if not context.role.can_read():
+    if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to generate reports")
 
     # Validate date range
@@ -263,7 +263,7 @@ async def generate_animals_report(
     uow=Depends(get_uow),
 ) -> ReportResponse:
     """Generate animals report"""
-    if not context.role.can_read():
+    if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to generate reports")
     # Validate date range
     if request.date_from > request.date_to:
@@ -309,15 +309,18 @@ async def generate_health_report(
     if (request.date_to - request.date_from) > timedelta(days=365):
         raise ValidationError("Date range cannot exceed 365 days")
 
+    include_cost = context.role.can_write_health()
     async with uow:
         if request.format == "xlsx":
             report = await generate_health_report(
-                report_service, context.tenant_id, _as_json(request), uow
+                report_service, context.tenant_id, _as_json(request), uow, include_cost
             )
             return xlsx_response(
                 f"salud_{request.date_from}_{request.date_to}", health_report_sheets(report.data)
             )
-        return await generate_health_report(report_service, context.tenant_id, request, uow)
+        return await generate_health_report(
+            report_service, context.tenant_id, request, uow, include_cost
+        )
 
 
 @router.post("/export-all", response_model=list[ReportResponse])
@@ -329,8 +332,8 @@ async def export_all_reports(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> list[ReportResponse]:
-    """Export all reports"""
-    if not context.role.can_read():
+    """Export all reports (the financial one included: ADMIN)"""
+    if not context.role.can_see_money():
         raise PermissionDenied("Role not allowed to generate reports")
 
     report_request = ReportRequest(date_from=date_from, date_to=date_to, format=format)
@@ -365,7 +368,7 @@ async def get_margin_report(
     uow=Depends(get_uow),
 ) -> dict:
     """Monthly income over feed cost (IOFC) and margin, per liter and per milking
-    cow per day, and per lot when costs are assigned to lots (ADMIN, MANAGER).
+    cow per day, and per lot when costs are assigned to lots (ADMIN).
     See application.services.margin for the formulas."""
     from datetime import timedelta
 
@@ -404,12 +407,14 @@ async def get_herd_report(
     uow=Depends(get_uow),
 ) -> dict:
     """Hato: stock by category, monthly entries and exits, mortality and weaning
-    (all roles; see application.services.herd_report)."""
+    (not for vets; see application.services.herd_report)."""
     from dataclasses import asdict
 
     from src.application.services.herd_report import build_herd_report
     from src.interfaces.http.exports import herd_report_sheets
 
+    if not context.role.can_see_farm_reports():
+        raise PermissionDenied("Role not allowed to generate reports")
     _check_range(date_from, date_to)
     report = await build_herd_report(uow, context.tenant_id, date_from, date_to)
     data = asdict(report)

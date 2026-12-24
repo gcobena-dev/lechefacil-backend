@@ -74,7 +74,7 @@ def insemination_state(insemination: Insemination) -> dict:
 
 
 def ensure_can_register_event(role: Role) -> None:
-    if not role.can_update():
+    if not role.can_register_event():
         raise PermissionDenied("Role not allowed to register events")
 
 

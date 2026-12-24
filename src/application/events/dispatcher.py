@@ -17,6 +17,7 @@ from src.application.events.models import (
 from src.application.notifications.factory import build_notification
 from src.application.notifications.types import NotificationType
 from src.config.settings import get_settings
+from src.domain.value_objects.role import Role
 from src.infrastructure.db.session import SQLAlchemyUnitOfWork
 from src.infrastructure.push.fcm import FCMClient
 from src.infrastructure.push.fcm_v1 import FCMv1Client
@@ -107,9 +108,9 @@ async def dispatch_events(session_factory, events: Iterable[object]) -> None:
                 )
 
 
-async def _recipients(uow: SQLAlchemyUnitOfWork, tenant_id, exclude=None) -> list:
+async def _recipients(uow: SQLAlchemyUnitOfWork, tenant_id, exclude=None, allow=None) -> list:
     """Each member user of the tenant once (a notification is per user; push
-    then reaches each of that user's devices)."""
+    then reaches each of that user's devices); `allow(role)` narrows it."""
     users_with_roles, _total = await uow.users.list_by_tenant(tenant_id, page=1, limit=1000)
     seen: set = set()
     out = []
@@ -117,15 +118,17 @@ async def _recipients(uow: SQLAlchemyUnitOfWork, tenant_id, exclude=None) -> lis
         uid = uwr.user.id
         if uid == exclude or uid in seen:
             continue
+        if allow is not None and not allow(Role(uwr.role)):
+            continue
         seen.add(uid)
         out.append(uid)
     return out
 
 
 async def _send_to_all_users_except_actor(
-    uow: SQLAlchemyUnitOfWork, tenant_id, actor_user_id, send_cb
+    uow: SQLAlchemyUnitOfWork, tenant_id, actor_user_id, send_cb, allow=None
 ):
-    for user_id in await _recipients(uow, tenant_id, exclude=actor_user_id):
+    for user_id in await _recipients(uow, tenant_id, exclude=actor_user_id, allow=allow):
         await send_cb(user_id)
 
 
@@ -153,11 +156,9 @@ async def _handle_delivery_recorded(
             if actor_user.email
             else None
         )
-    built = build_notification(
-        NotificationType.DELIVERY_RECORDED,
+    fields = dict(
         buyer_name=buyer_name,
         volume_l=e.volume_l,
-        amount=e.amount,
         currency=e.currency,
         delivery_id=e.delivery_id,
         buyer_id=e.buyer_id,
@@ -165,17 +166,28 @@ async def _handle_delivery_recorded(
         actor_label=actor_label,
     )
 
-    async def send(user_id):
-        await notification_service.send_notification(
-            tenant_id=e.tenant_id,
-            user_id=user_id,
-            type=built.type,
-            title=built.title,
-            message=built.message,
-            data=built.data,
-        )
+    async def notify(built, allow):
+        async def send(user_id):
+            await notification_service.send_notification(
+                tenant_id=e.tenant_id,
+                user_id=user_id,
+                type=built.type,
+                title=built.title,
+                message=built.message,
+                data=built.data,
+            )
 
-    await _send_to_all_users_except_actor(uow, e.tenant_id, e.actor_user_id, send)
+        await _send_to_all_users_except_actor(uow, e.tenant_id, e.actor_user_id, send, allow)
+
+    # The amount only for those who may see money; vets do not follow the milk.
+    await notify(
+        build_notification(NotificationType.DELIVERY_RECORDED, amount=e.amount, **fields),
+        Role.can_see_money,
+    )
+    await notify(
+        build_notification(NotificationType.DELIVERY_RECORDED, **fields),
+        lambda r: r.can_see_farm_reports() and not r.can_see_money(),
+    )
 
 
 async def _handle_animal_created(
@@ -281,8 +293,7 @@ async def _handle_animal_event_created(
         except Exception:
             pass
 
-    built = build_notification(
-        NotificationType.ANIMAL_EVENT_CREATED,
+    fields = dict(
         animal_id=e.animal_id,
         event_id=e.event_id,
         category=e.event_type,
@@ -291,20 +302,28 @@ async def _handle_animal_event_created(
         tag=tag,
         name=name,
         actor_label=actor_label,
-        event_data=event_data,
     )
 
-    async def send(user_id):
-        await notification_service.send_notification(
-            tenant_id=e.tenant_id,
-            user_id=user_id,
-            type=built.type,
-            title=built.title,
-            message=built.message,
-            data=built.data,
-        )
+    async def notify(data, allow):
+        built = build_notification(NotificationType.ANIMAL_EVENT_CREATED, event_data=data, **fields)
 
-    await _send_to_all_users_except_actor(uow, e.tenant_id, e.actor_user_id, send)
+        async def send(user_id):
+            await notification_service.send_notification(
+                tenant_id=e.tenant_id,
+                user_id=user_id,
+                type=built.type,
+                title=built.title,
+                message=built.message,
+                data=built.data,
+            )
+
+        await _send_to_all_users_except_actor(uow, e.tenant_id, e.actor_user_id, send, allow)
+
+    # A sale's price only for those who may see money
+    await notify(event_data, Role.can_see_money)
+    await notify(
+        {k: v for k, v in event_data.items() if k != "price"}, lambda r: not r.can_see_money()
+    )
 
 
 async def _handle_production_recorded(
@@ -345,7 +364,9 @@ async def _handle_production_recorded(
             data=built.data,
         )
 
-    await _send_to_all_users_except_actor(uow, e.tenant_id, e.actor_user_id, send)
+    await _send_to_all_users_except_actor(
+        uow, e.tenant_id, e.actor_user_id, send, Role.can_see_farm_reports
+    )
 
 
 async def _handle_production_low(
@@ -491,4 +512,6 @@ async def _handle_production_bulk_recorded(
             data=built.data,
         )
 
-    await _send_to_all_users_except_actor(uow, e.tenant_id, e.actor_user_id, send)
+    await _send_to_all_users_except_actor(
+        uow, e.tenant_id, e.actor_user_id, send, Role.can_see_farm_reports
+    )

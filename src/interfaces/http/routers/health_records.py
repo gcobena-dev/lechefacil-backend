@@ -16,6 +16,7 @@ from src.application.use_cases.health import (
 )
 from src.domain.models.health_record import is_in_withdrawal
 from src.interfaces.http.deps import get_auth_context, get_uow
+from src.interfaces.http.money import hide_health_cost
 from src.interfaces.http.schemas.health_records import (
     HealthEventTypeLiteral,
     HealthRecordAnimal,
@@ -72,12 +73,15 @@ async def list_herd_health_records_endpoint(
         ).items()
     }
     items = [
-        HerdHealthRecordResponse.model_validate(
-            {
-                **HealthRecordResponse.model_validate(r).model_dump(),
-                "animal": animals.get(r.animal_id),
-                "in_withdrawal": is_in_withdrawal(today, r.occurred_at, r.withdrawal_until),
-            }
+        hide_health_cost(
+            HerdHealthRecordResponse.model_validate(
+                {
+                    **HealthRecordResponse.model_validate(r).model_dump(),
+                    "animal": animals.get(r.animal_id),
+                    "in_withdrawal": is_in_withdrawal(today, r.occurred_at, r.withdrawal_until),
+                }
+            ),
+            context.role,
         )
         for r in records
     ]
@@ -175,7 +179,10 @@ async def list_health_records_endpoint(
     result = await list_health_records.execute(uow, context.tenant_id, animal_id, limit, offset)
 
     return {
-        "items": result.items,
+        "items": [
+            hide_health_cost(HealthRecordResponse.model_validate(r), context.role)
+            for r in result.items
+        ],
         "total": result.total,
         "limit": limit,
         "offset": offset,
@@ -195,7 +202,7 @@ async def get_health_record_endpoint(
     if not record or record.animal_id != animal_id:
         raise HTTPException(status_code=404, detail="Health record not found")
 
-    return record
+    return hide_health_cost(HealthRecordResponse.model_validate(record), context.role)
 
 
 @router.put("/{record_id}", response_model=HealthRecordResponse)

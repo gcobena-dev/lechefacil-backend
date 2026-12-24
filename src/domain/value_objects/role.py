@@ -46,23 +46,35 @@ class Role(str, Enum):
 
     def can_void_event(self) -> bool:
         """Void (annul) an animal event."""
-        return self in {Role.ADMIN, Role.MANAGER}
+        return self is Role.ADMIN
+
+    def can_register_event(self) -> bool:
+        """Calving, dry-off, abortion, sale, death...: they change the herd."""
+        return self is Role.ADMIN
 
     def can_manage_catalogs(self) -> bool:
-        """Milk prices, buyers and catalogs (lots, breeds)."""
+        """Catalogs: lots and breeds."""
         return self in {Role.ADMIN, Role.MANAGER}
+
+    def can_manage_prices(self) -> bool:
+        """Milk prices and buyers (what each one pays)."""
+        return self is Role.ADMIN
 
     def can_manage_devices(self) -> bool:
         """Scale devices: register, pair, rotate keys, deactivate."""
         return self is Role.ADMIN
 
     def can_manage_costs(self) -> bool:
-        """Farm costs and the margin report."""
-        return self in {Role.ADMIN, Role.MANAGER}
+        """Farm costs, purchases and sales of animals, and the margin report."""
+        return self is Role.ADMIN
 
     def can_see_money(self) -> bool:
         """Income, prices paid and animal value: the farm's money."""
-        return self in {Role.ADMIN, Role.MANAGER}
+        return self is Role.ADMIN
+
+    def can_see_farm_reports(self) -> bool:
+        """The farm's milk, and its production, animals and herd reports (not for vets)."""
+        return self in {Role.ADMIN, Role.MANAGER, Role.WORKER}
 
     def can_record_reproduction(self) -> bool:
         """Record services (inseminations) and pregnancy checks."""
