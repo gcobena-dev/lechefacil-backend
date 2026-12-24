@@ -103,6 +103,7 @@ async def list_animal_weights(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Weights of an animal, with its daily gain and projection."""
     animal = await _animal_or_404(uow, context.tenant_id, animal_id)
     weights = await uow.animal_weights.list(context.tenant_id, animal_ids=[animal_id])
     today = local_today()
@@ -131,6 +132,7 @@ async def create_animal_weight(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record a weight (all roles)."""
     if not context.role.can_record_weights():
         raise PermissionDenied("Role not allowed to record weights")
     await _animal_or_404(uow, context.tenant_id, animal_id)
@@ -170,6 +172,7 @@ async def update_animal_weight(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a weight (all roles)."""
     if not context.role.can_record_weights():
         raise PermissionDenied("Role not allowed to edit weights")
     w = await _weight_or_404(uow, context.tenant_id, animal_id, weight_id)
@@ -198,6 +201,7 @@ async def delete_animal_weight(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete a weight (ADMIN, MANAGER)."""
     if not context.role.can_update():
         raise PermissionDenied("Role not allowed to delete weights")
     w = await _weight_or_404(uow, context.tenant_id, animal_id, weight_id)

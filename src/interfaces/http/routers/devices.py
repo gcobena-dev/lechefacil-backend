@@ -33,6 +33,7 @@ async def register_device_token(
     context: AuthContext = Depends(get_auth_context),
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
 ) -> RegisterDeviceTokenResponse:
+    """Register this phone for the user's push notifications."""
     session = uow.session
     repo = DeviceTokensSQLAlchemyRepository(session)
     await repo.upsert(
@@ -52,6 +53,7 @@ async def delete_device_token(
     context: AuthContext = Depends(get_auth_context),
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
 ) -> RegisterDeviceTokenResponse:
+    """Stop push notifications on this phone."""
     session = uow.session
     repo = DeviceTokensSQLAlchemyRepository(session)
     await repo.remove_by_token(user_id=context.user_id, token=payload.token)

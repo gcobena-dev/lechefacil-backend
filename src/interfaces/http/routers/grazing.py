@@ -1,4 +1,4 @@
-"""Potreraje: grazing contracts and the animals out on them (ADMIN, MANAGER)."""
+"""Potreraje: grazing contracts and the animals out on them (ADMIN)."""
 
 from __future__ import annotations
 
@@ -89,6 +89,7 @@ async def _get(uow, tenant_id: UUID, contract_id: UUID) -> GrazingContract:
 
 @router.get("", response_model=list[GrazingContractResponse])
 async def list_contracts(context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)):
+    """Grazing contracts (ADMIN)."""
     _check(context)
     contracts = await uow.grazing.list_contracts(context.tenant_id)
     stays = await uow.grazing.list_stays(context.tenant_id, [c.id for c in contracts])
@@ -101,6 +102,7 @@ async def create_contract(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Create a grazing contract (ADMIN)."""
     _check(context)
     per_head = payload.kind == "PER_HEAD"
     contract = GrazingContract.create(
@@ -131,6 +133,7 @@ async def update_contract(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a grazing contract (ADMIN)."""
     _check(context)
     contract = await _get(uow, context.tenant_id, contract_id)
     sent = payload.model_fields_set
@@ -158,6 +161,7 @@ async def delete_contract(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete a grazing contract (ADMIN)."""
     _check(context)
     contract = await _get(uow, context.tenant_id, contract_id)
     now = datetime.now(UTC)
@@ -177,6 +181,7 @@ async def list_stays(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Animals of a contract and their days on it (ADMIN)."""
     _check(context)
     await _get(uow, context.tenant_id, contract_id)
     stays = await uow.grazing.list_stays(context.tenant_id, [contract_id])

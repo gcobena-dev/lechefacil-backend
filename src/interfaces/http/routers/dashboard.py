@@ -225,6 +225,7 @@ async def get_top_producers(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> TopProducersResponse:
+    """Animals that gave the most milk on a day."""
     # Get today's production data grouped by animal
     productions = await uow.milk_productions.list(
         context.tenant_id,
@@ -349,6 +350,7 @@ async def get_daily_progress(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> DailyProgressResponse:
+    """Progress of the milkings of a day."""
     # Get productions for the day
     productions = await uow.milk_productions.list(
         context.tenant_id,
@@ -600,6 +602,7 @@ async def get_admin_overview(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AdminOverviewResponse:
+    """Month to date of the farm, with its money (ADMIN)."""
     if not context.role.can_see_money():
         raise PermissionDenied("Role not allowed to see financial data")
     from datetime import timedelta
@@ -781,6 +784,7 @@ async def get_reproduction_kpis(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReproductionKPIsResponse:
+    """Reproduction indicators of a range, compared with the previous period."""
 
     from src.interfaces.http.schemas.dashboard import (
         MonthlyActivity,
@@ -908,6 +912,7 @@ async def list_reproductive_animals_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReproductiveAnimalsResponse:
+    """Females with their reproductive status, with filters and sorting."""
     from src.application.use_cases.reproduction import list_reproductive_animals
     from src.interfaces.http.schemas.dashboard import (
         BucketCountsSchema,

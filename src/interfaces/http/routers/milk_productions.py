@@ -116,6 +116,7 @@ async def list_productions(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Milkings, newest first. Price and amount are null except for ADMIN."""
     # `date` is the business day (Ecuador) of each production, so both bounds
     # are inclusive days: there is no UTC spill-over to compensate for.
     df = DtDate.fromisoformat(date_from) if date_from else None
@@ -171,6 +172,7 @@ async def create_production(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record a cow's milking (ADMIN, MANAGER, WORKER)."""
     if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create productions")
 
@@ -297,6 +299,7 @@ async def create_productions_bulk(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> MilkProductionsBulkResponse:
+    """Record the milking of several cows at once (ADMIN, MANAGER, WORKER)."""
     if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create productions")
 
@@ -445,6 +448,7 @@ async def update_production(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a milking (ADMIN, MANAGER)."""
     if not context.role.can_update():
         raise PermissionDenied("Role not allowed to update productions")
 
@@ -536,6 +540,7 @@ async def update_production(
 async def delete_production(
     production_id: str, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Delete a milking (ADMIN, MANAGER)."""
     if not context.role.can_delete_milk():
         raise PermissionDenied("Role not allowed to delete productions")
 

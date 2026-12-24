@@ -21,6 +21,7 @@ async def list_breeds(
     context: AuthContext = Depends(get_auth_context),
     active: bool | None = Query(None),
 ):
+    """Breeds of the catalog."""
     breeds = await uow.breeds.list_for_tenant(context.tenant_id, active=active)
     return [
         BreedResponse(
@@ -42,6 +43,7 @@ async def create_breed(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
+    """Create a breed (ADMIN, MANAGER)."""
     if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
@@ -73,6 +75,7 @@ async def update_breed(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
+    """Edit a breed (ADMIN, MANAGER)."""
     if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
@@ -125,6 +128,7 @@ async def delete_breed(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
+    """Delete a breed (ADMIN, MANAGER), unless it is a system one."""
     if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 

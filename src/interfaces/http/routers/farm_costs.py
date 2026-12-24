@@ -1,4 +1,4 @@
-"""Farm costs CRUD (ADMIN, MANAGER)."""
+"""Farm costs CRUD (ADMIN)."""
 
 from __future__ import annotations
 
@@ -73,6 +73,7 @@ async def list_farm_costs(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Farm costs, newest first, with their total (ADMIN)."""
     _check(context)
     items, total, amount = await uow.farm_costs.list(
         context.tenant_id,
@@ -99,6 +100,7 @@ async def create_farm_cost(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record a cost (ADMIN)."""
     _check(context)
     await _check_lot(uow, context.tenant_id, payload.lot_id)
     cost = FarmCost.create(
@@ -121,6 +123,7 @@ async def get_farm_cost(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """One cost (ADMIN)."""
     _check(context)
     cost = await uow.farm_costs.get(context.tenant_id, cost_id)
     if not cost:
@@ -135,6 +138,7 @@ async def update_farm_cost(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a cost (ADMIN)."""
     _check(context)
     cost = await uow.farm_costs.get(context.tenant_id, cost_id)
     if not cost:
@@ -160,6 +164,7 @@ async def delete_farm_cost(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete a cost (ADMIN)."""
     _check(context)
     cost = await uow.farm_costs.get(context.tenant_id, cost_id)
     if not cost:

@@ -108,6 +108,7 @@ def _link_response(result: genealogy.LinkResult) -> LinkOffspringResponse:
 async def animal_offspring(
     animal_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Offspring of an animal."""
     return _response(await genealogy.offspring(uow, context.tenant_id, animal_id=animal_id))
 
 
@@ -115,6 +116,7 @@ async def animal_offspring(
 async def animal_siblings(
     animal_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Siblings of an animal."""
     items = await genealogy.siblings(uow, context.tenant_id, animal_id)
     return SiblingsResponse(
         items=[SiblingItem(**_item(s.offspring), relation=s.relation) for s in items]
@@ -125,6 +127,7 @@ async def animal_siblings(
 async def animal_progeny_production(
     animal_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Milk production of an animal's daughters."""
     return await _production(uow, context.tenant_id, animal_id=animal_id)
 
 
@@ -135,6 +138,7 @@ async def animal_progeny_production(
 async def sire_progeny_production(
     sire_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Milk production of a sire's daughters."""
     return await _production(uow, context.tenant_id, sire_catalog_id=sire_id)
 
 
@@ -195,6 +199,7 @@ async def sires_daughters_report(
 async def animal_progeny_metrics(
     animal_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Summary figures of an animal's offspring."""
     return await _metrics(uow, context.tenant_id, animal_id=animal_id)
 
 
@@ -204,6 +209,7 @@ async def animal_progeny_metrics(
 async def sire_progeny_metrics(
     sire_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Summary figures of a sire's offspring."""
     return await _metrics(uow, context.tenant_id, sire_catalog_id=sire_id)
 
 
@@ -211,6 +217,7 @@ async def sire_progeny_metrics(
 async def animal_ancestry(
     animal_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Ancestors of an animal."""
     return AncestryResponse(**await genealogy.ancestry(uow, context.tenant_id, animal_id))
 
 
@@ -237,6 +244,7 @@ async def unlink_animal_offspring(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Unlink an offspring from its parent (ADMIN, MANAGER)."""
     _can_edit(context)
     await genealogy.unlink_offspring(uow, context.tenant_id, child_id, animal_id=animal_id)
     await uow.commit()
@@ -246,6 +254,7 @@ async def unlink_animal_offspring(
 async def sire_offspring(
     sire_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Offspring of a sire of the catalog."""
     return _response(await genealogy.offspring(uow, context.tenant_id, sire_catalog_id=sire_id))
 
 
@@ -256,6 +265,7 @@ async def link_sire_offspring(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Link an animal as offspring of a sire (ADMIN, MANAGER)."""
     _can_edit(context)
     result = await genealogy.link_offspring(
         uow, context.tenant_id, payload.animal_ids, sire_catalog_id=sire_id
@@ -273,6 +283,7 @@ async def unlink_sire_offspring(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Unlink an offspring from a sire (ADMIN, MANAGER)."""
     _can_edit(context)
     await genealogy.unlink_offspring(uow, context.tenant_id, child_id, sire_catalog_id=sire_id)
     await uow.commit()

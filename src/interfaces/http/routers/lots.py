@@ -21,6 +21,7 @@ async def list_lots(
     context: AuthContext = Depends(get_auth_context),
     active: bool | None = Query(None),
 ):
+    """Lots of the farm."""
     lots = await uow.lots.list_for_tenant(context.tenant_id, active=active)
     return [LotResponse(id=str(x.id), name=x.name, active=x.active, notes=x.notes) for x in lots]
 
@@ -32,6 +33,7 @@ async def create_lot(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
+    """Create a lot (ADMIN, MANAGER)."""
     if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
@@ -63,6 +65,7 @@ async def update_lot(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
+    """Edit a lot (ADMIN, MANAGER)."""
     if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 
@@ -102,6 +105,7 @@ async def delete_lot(
     uow: SQLAlchemyUnitOfWork = Depends(get_uow),
     context: AuthContext = Depends(get_auth_context),
 ):
+    """Delete a lot (ADMIN, MANAGER). 409 if it still has animals."""
     if not context.role.can_manage_catalogs():
         from src.application.errors import PermissionDenied
 

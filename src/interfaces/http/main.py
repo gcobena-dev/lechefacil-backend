@@ -14,6 +14,7 @@ from src.infrastructure.auth.password import PasswordHasher
 from src.infrastructure.db.session import create_engine, create_session_factory
 from src.infrastructure.email.providers.logging_provider import LoggingEmailService
 from src.infrastructure.email.renderer.engine import EmailTemplateRenderer
+from src.interfaces.http.api_docs import API_DESCRIPTION
 from src.interfaces.http.deps import get_app_settings
 from src.interfaces.http.routers import (
     animal_certificates,
@@ -146,7 +147,7 @@ def create_app(
     app = FastAPI(
         title="LecheFacil Backend",
         version="0.1.0",
-        description="Multi-tenant API for LecheFacil MVP",
+        description=API_DESCRIPTION,
         lifespan=lifespan,
     )
     app.state.settings = settings
@@ -271,6 +272,7 @@ def create_app(
 
     @api.get("/health", tags=["health"])
     async def health(_: Settings = Depends(get_app_settings)) -> dict[str, str]:  # noqa: ANN001
+        """The API is up (public)."""
         return {"status": "ok"}
 
     app.include_router(api)

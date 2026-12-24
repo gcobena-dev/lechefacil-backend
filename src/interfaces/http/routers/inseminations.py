@@ -36,6 +36,7 @@ async def create_insemination_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record a service (ADMIN, MANAGER, VETERINARIAN)."""
     if not context.role.can_record_reproduction():
         raise PermissionDenied("Role not allowed to record inseminations")
     input_data = record_insemination.RecordInseminationInput(
@@ -78,6 +79,7 @@ async def list_inseminations_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Services, with filters."""
     result = await list_inseminations.execute(
         uow,
         context.tenant_id,
@@ -132,6 +134,7 @@ async def distinct_technicians_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Technicians already used, to suggest in the form."""
     technicians = await uow.inseminations.get_distinct_technicians(context.tenant_id)
     return technicians
 
@@ -179,6 +182,7 @@ async def get_insemination_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """One service."""
     record = await uow.inseminations.get(context.tenant_id, insemination_id)
     if not record:
         raise HTTPException(status_code=404, detail="Insemination not found")
@@ -228,6 +232,7 @@ async def update_insemination_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a service or its recorded result (ADMIN, MANAGER)."""
     if not context.role.can_update():
         raise PermissionDenied("Role not allowed to update inseminations")
     record = await uow.inseminations.get(context.tenant_id, insemination_id)
@@ -260,6 +265,7 @@ async def delete_insemination_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete a service, and its event on the timeline (ADMIN)."""
     if not context.role.can_delete():
         raise PermissionDenied("Role not allowed to delete inseminations")
     record = await uow.inseminations.get(context.tenant_id, insemination_id)
@@ -289,6 +295,7 @@ async def pregnancy_check_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record the pregnancy check of a service (ADMIN, MANAGER, VETERINARIAN)."""
     if not context.role.can_record_reproduction():
         raise PermissionDenied("Role not allowed to record pregnancy checks")
     input_data = record_pregnancy_check.RecordPregnancyCheckInput(

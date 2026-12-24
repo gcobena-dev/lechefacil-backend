@@ -335,6 +335,7 @@ async def list_certificate_files(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> list[AttachmentResponse]:
+    """Files attached to an animal's certificate."""
     svc = _storage(request)
     items = await uow.attachments.list_for_owner(
         context.tenant_id, OwnerType.ANIMAL_CERTIFICATE, animal_id
@@ -352,6 +353,7 @@ async def delete_certificate_file(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> Response:
+    """Delete a certificate file (ADMIN)."""
     if not context.role.can_delete():
         raise PermissionDenied("Role not allowed to delete certificate files")
 

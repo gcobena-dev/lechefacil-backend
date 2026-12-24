@@ -81,6 +81,10 @@ async def list_deliveries(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Deliveries of a window (not for vets): the last 31 days by default, 366 days at most.
+
+    Prices and amounts are null except for ADMIN.
+    """
     if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to see milk deliveries")
     from datetime import timedelta
@@ -114,6 +118,10 @@ async def create_delivery(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record a delivery (ADMIN, MANAGER, WORKER), priced with its day's price.
+
+    The price and amount are stored for every role, but only ADMIN gets them back.
+    """
     if not context.role.can_record_milk():
         raise PermissionDenied("Role not allowed to create deliveries")
 
@@ -286,6 +294,7 @@ async def update_delivery(
 async def delete_delivery(
     delivery_id: str, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Delete a delivery (ADMIN, MANAGER)."""
     if not context.role.can_delete_milk():
         raise PermissionDenied("Role not allowed to delete deliveries")
     from uuid import UUID as _UUID
@@ -306,6 +315,7 @@ async def summary(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Liters and amount delivered per period (not for vets; the amount only for ADMIN)."""
     if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to see milk deliveries")
     from uuid import UUID as _UUID
@@ -326,7 +336,8 @@ async def reconciliation(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
-    """Produced vs discarded (withdrawal) vs sellable vs delivered, per day and in total."""
+    """Produced vs discarded (withdrawal) vs sellable vs delivered, per day and in total
+    (not for vets; amounts only for ADMIN)."""
     if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to see milk deliveries")
     from src.application.services.milk_withdrawal import (

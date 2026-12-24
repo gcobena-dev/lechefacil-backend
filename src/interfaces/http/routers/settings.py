@@ -27,6 +27,7 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 async def get_billing_settings(
     context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Milk units, default buyer and default price (`default_price_per_l` only for ADMIN)."""
     cfg = await uow.tenant_config.get(context.tenant_id)
     if not cfg:
         cfg = TenantConfig(tenant_id=context.tenant_id)
@@ -41,6 +42,7 @@ async def update_billing_settings(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit the milk defaults (ADMIN)."""
     if not context.role.can_manage_users():
         raise PermissionDenied("Only admin can update billing settings")
     updates = payload.model_dump(exclude_unset=True)
@@ -56,6 +58,7 @@ async def update_billing_settings(
 async def get_tenant_identity(
     context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """The farm's name and location."""
     cfg = await uow.tenant_config.get(context.tenant_id)
     if not cfg:
         cfg = TenantConfig(tenant_id=context.tenant_id)
@@ -70,6 +73,7 @@ async def update_tenant_identity(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit the farm's name and location (ADMIN)."""
     if not context.role.can_manage_users():
         raise PermissionDenied("Only admin can update tenant identity")
     updates = payload.model_dump(exclude_unset=True)
@@ -105,6 +109,7 @@ async def update_breeding_settings(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit when a heifer is ready to breed (ADMIN)."""
     from src.application.services.weights import breeding_settings
 
     if not context.role.can_manage_users():

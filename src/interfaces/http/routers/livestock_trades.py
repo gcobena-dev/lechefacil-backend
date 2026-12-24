@@ -1,4 +1,4 @@
-"""Compras y ventas de animales (ADMIN, MANAGER: it is money)."""
+"""Compras y ventas de animales (ADMIN: it is money)."""
 
 from __future__ import annotations
 
@@ -170,6 +170,7 @@ async def list_trades(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Purchases and sales of animals, with their totals (ADMIN)."""
     _check(context)
     tid = context.tenant_id
     trades = await uow.livestock_trades.list(
@@ -387,6 +388,7 @@ async def animal_trades(
 async def get_trade(
     trade_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """A purchase or sale with its animals (ADMIN)."""
     _check(context)
     return await _detail(uow, context.tenant_id, trade_id)
 
@@ -395,6 +397,7 @@ async def get_trade(
 async def create_sale(
     payload: SaleCreate, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Sell one or more animals (ADMIN)."""
     _check(context)
     trade = await svc.create_sale(
         uow,
@@ -414,6 +417,7 @@ async def create_purchase(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Buy one or more animals (ADMIN)."""
     _check(context)
     trade = await svc.create_purchase(
         uow, context.tenant_id, context.user_id, _terms(payload), _purchase_lines(payload.animals)
@@ -444,6 +448,7 @@ async def update_trade(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit the terms of a trade (ADMIN)."""
     _check(context)
     await svc.update_terms(uow, context.tenant_id, trade_id, _terms(payload))
     await uow.commit()
@@ -457,6 +462,7 @@ async def add_animals(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Add animals to a trade (ADMIN)."""
     _check(context)
     trade = await svc.get_trade(uow, context.tenant_id, trade_id)
     if trade.kind == "SALE" and not payload.accept_withdrawal:
@@ -483,6 +489,7 @@ async def update_line(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit one animal's line in a trade (ADMIN)."""
     _check(context)
     await svc.update_line(
         uow,
@@ -505,6 +512,7 @@ async def remove_animal(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Take an animal out of a trade and undo its effects (ADMIN)."""
     _check(context)
     out = await svc.remove_animal(
         uow, context.tenant_id, context.user_id, trade_id, animal_id, payload.reason
@@ -523,6 +531,7 @@ async def void_trade(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Void a trade and undo its effects (ADMIN)."""
     _check(context)
     _, out = await svc.void_trade(uow, context.tenant_id, context.user_id, trade_id, payload.reason)
     await uow.commit()

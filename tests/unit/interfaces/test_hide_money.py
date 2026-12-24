@@ -125,11 +125,11 @@ async def test_sale_notification_price():
             occurred_at=date(2026, 12, 1).isoformat(),
             tag="001",
             name="Vaca",
-            event_data={"price": 987, "buyer": "Feria"},
+            event_data={"price": 987.65, "buyer": "Feria"},
         ),
         dispatcher._handle_animal_event_created,
     )
     assert set(sent) == set(Role)
-    assert "987" in sent[A]
+    assert "987.65" in sent[A]
     assert all("Feria" in m for m in sent.values())
-    assert all("987" not in m for r, m in sent.items() if r is not A)
+    assert all("987.65" not in m for r, m in sent.items() if r is not A)

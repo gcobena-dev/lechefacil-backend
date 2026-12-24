@@ -15,6 +15,7 @@ async def list_animal_statuses(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> list[AnimalStatusResponse]:
+    """Statuses an animal can have."""
     statuses = await uow.animal_statuses.list_for_tenant(context.tenant_id)
 
     return [

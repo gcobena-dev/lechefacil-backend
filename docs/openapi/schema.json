@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LecheFacil Backend",
-    "description": "Multi-tenant API for LecheFacil MVP",
+    "description": "Multi-tenant API for dairy and beef farms.\n\nRequests need `Authorization: Bearer <token>` and the farm in the tenant header.\n\n## Roles\n\nA role that may not do something gets **403**.\n\n| Permission | ADMIN | MANAGER | WORKER | VETERINARIAN |\n|---|:-:|:-:|:-:|:-:|\n| Read animals, health and reproduction | \u2713 | \u2713 | \u2713 | \u2713 |\n| Milk deliveries; production, animals and herd reports | \u2713 | \u2713 | \u2713 | \u2013 |\n| Record milkings and deliveries | \u2713 | \u2713 | \u2713 | \u2013 |\n| Edit milkings and deliveries | \u2713 | \u2713 | \u2013 | \u2013 |\n| Delete milkings and deliveries | \u2713 | \u2713 | \u2013 | \u2013 |\n| Record weights | \u2713 | \u2713 | \u2713 | \u2713 |\n| Record health and udder tests; see treatment costs | \u2713 | \u2713 | \u2013 | \u2713 |\n| Record services and pregnancy checks | \u2713 | \u2713 | \u2013 | \u2713 |\n| Create and edit animals | \u2713 | \u2713 | \u2013 | \u2013 |\n| Manage sires and semen stock | \u2713 | \u2713 | \u2013 | \u2013 |\n| Manage lots and breeds | \u2713 | \u2713 | \u2013 | \u2013 |\n| Register events (calving, dry-off, abortion, sale, death...) | \u2713 | \u2013 | \u2013 | \u2013 |\n| Void events | \u2713 | \u2013 | \u2013 | \u2013 |\n| See the farm's money (income, prices, amounts) | \u2713 | \u2013 | \u2013 | \u2013 |\n| Manage milk prices and buyers | \u2713 | \u2013 | \u2013 | \u2013 |\n| Manage farm costs, grazing, trades and the margin report | \u2713 | \u2013 | \u2013 | \u2013 |\n| Manage users and farm settings | \u2713 | \u2013 | \u2013 | \u2013 |\n| Manage scale devices | \u2713 | \u2013 | \u2013 | \u2013 |\n| Delete animals and health records | \u2713 | \u2013 | \u2013 | \u2013 |\n\n**Money.** For the roles that cannot see it, the money fields of an answer are\n`null`, never 0: `price_snapshot`, `amount`, `total_amount`, `quality_adjustment*`,\n`delivered_amount*`, `amount_with_quality`, `cost_per_straw`, `default_price_per_l`\nand the buyers' `quality_rules`. A sale event loses its `price`, and Excel files\ntheir price columns. The `cost` of a health record is `null` for WORKER.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -12,6 +12,7 @@
           "auth"
         ],
         "summary": "Read Me",
+        "description": "The signed-in user, with their role in the current farm.",
         "operationId": "read_me_api_v1_me_get",
         "responses": {
           "200": {
@@ -33,6 +34,7 @@
           "auth"
         ],
         "summary": "Login",
+        "description": "Sign in (public). Returns the access token and sets the refresh cookie.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -74,6 +76,7 @@
           "auth"
         ],
         "summary": "Register User Endpoint",
+        "description": "Create a user in the farm (ADMIN).",
         "operationId": "register_user_endpoint_api_v1_auth_register_post",
         "requestBody": {
           "content": {
@@ -115,6 +118,7 @@
           "auth"
         ],
         "summary": "Change Password Endpoint",
+        "description": "Change your password. ADMIN may change another user's.",
         "operationId": "change_password_endpoint_api_v1_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -156,6 +160,7 @@
           "auth"
         ],
         "summary": "Forgot Password Endpoint",
+        "description": "Email a link to reset the password (public). Always answers OK, so that it does\nnot reveal which emails exist.",
         "operationId": "forgot_password_endpoint_api_v1_auth_forgot_password_post",
         "requestBody": {
           "content": {
@@ -281,6 +286,7 @@
           "auth"
         ],
         "summary": "Register Tenant Endpoint",
+        "description": "Create a farm and its first ADMIN. Needs the `X-Bootstrap-Key` header.",
         "operationId": "register_tenant_endpoint_api_v1_auth_register_tenant_post",
         "requestBody": {
           "content": {
@@ -322,6 +328,7 @@
           "auth"
         ],
         "summary": "Auth Profile",
+        "description": "Profile of the signed-in user (no farm needed).",
         "operationId": "auth_profile_api_v1_auth_profile_get",
         "responses": {
           "200": {
@@ -341,6 +348,7 @@
           "auth"
         ],
         "summary": "Update Profile Endpoint",
+        "description": "Edit your own profile (no farm needed).",
         "operationId": "update_profile_endpoint_api_v1_auth_profile_patch",
         "requestBody": {
           "content": {
@@ -382,6 +390,7 @@
           "auth"
         ],
         "summary": "My Tenants",
+        "description": "Farms of the signed-in user and their role in each (no farm needed).",
         "operationId": "my_tenants_api_v1_auth_my_tenants_get",
         "responses": {
           "200": {
@@ -407,6 +416,7 @@
           "auth"
         ],
         "summary": "Add Membership Endpoint",
+        "description": "Add a user to the farm with a role (ADMIN).",
         "operationId": "add_membership_endpoint_api_v1_auth_memberships_post",
         "requestBody": {
           "content": {
@@ -448,6 +458,7 @@
           "auth"
         ],
         "summary": "Refresh Token",
+        "description": "New access token from the refresh token (cookie, Bearer header or body).",
         "operationId": "refresh_token_api_v1_auth_refresh_post",
         "responses": {
           "200": {
@@ -469,6 +480,7 @@
           "auth"
         ],
         "summary": "Logout Endpoint",
+        "description": "Sign out: clears the refresh cookie.",
         "operationId": "logout_endpoint_api_v1_auth_logout_post",
         "responses": {
           "200": {
@@ -494,6 +506,7 @@
           "auth"
         ],
         "summary": "Self Register Endpoint",
+        "description": "Create an account without a farm (public). To sign in, use `/auth/login`.",
         "operationId": "self_register_endpoint_api_v1_auth_signin_post",
         "requestBody": {
           "content": {
@@ -535,6 +548,7 @@
           "auth"
         ],
         "summary": "List Tenant Users Endpoint",
+        "description": "Users of the farm and their roles (ADMIN).",
         "operationId": "list_tenant_users_endpoint_api_v1_tenants__tenant_id__users_get",
         "parameters": [
           {
@@ -632,6 +646,7 @@
           "auth"
         ],
         "summary": "Update Membership Role Endpoint",
+        "description": "Change a user's role (ADMIN). Nobody can change their own.",
         "operationId": "update_membership_role_endpoint_api_v1_tenants__tenant_id__users__user_id__membership_patch",
         "parameters": [
           {
@@ -691,6 +706,7 @@
           "auth"
         ],
         "summary": "Remove Membership Endpoint",
+        "description": "Remove a user from the farm (ADMIN).",
         "operationId": "remove_membership_endpoint_api_v1_tenants__tenant_id__users__user_id__membership_delete",
         "parameters": [
           {
@@ -778,6 +794,7 @@
           "animals"
         ],
         "summary": "List Animals Endpoint",
+        "description": "Animals of the farm, with filters, sorting and their live status.",
         "operationId": "list_animals_endpoint_api_v1_animals__get",
         "parameters": [
           {
@@ -1117,6 +1134,7 @@
           "animals"
         ],
         "summary": "Create Animal Endpoint",
+        "description": "Create an animal (ADMIN, MANAGER).",
         "operationId": "create_animal_endpoint_api_v1_animals__post",
         "requestBody": {
           "required": true,
@@ -1219,6 +1237,7 @@
           "animals"
         ],
         "summary": "Get Animal Endpoint",
+        "description": "One animal with its live status.",
         "operationId": "get_animal_endpoint_api_v1_animals__animal_id__get",
         "parameters": [
           {
@@ -1260,6 +1279,7 @@
           "animals"
         ],
         "summary": "Update Animal Endpoint",
+        "description": "Edit an animal (ADMIN, MANAGER). `version` must be the current one.",
         "operationId": "update_animal_endpoint_api_v1_animals__animal_id__put",
         "parameters": [
           {
@@ -1311,6 +1331,7 @@
           "animals"
         ],
         "summary": "Delete Animal Endpoint",
+        "description": "Delete an animal (ADMIN).",
         "operationId": "delete_animal_endpoint_api_v1_animals__animal_id__delete",
         "parameters": [
           {
@@ -1347,6 +1368,7 @@
           "animals"
         ],
         "summary": "Set Animal Lot",
+        "description": "Move an animal to a lot, or out of any with `lot_id: null` (ADMIN, MANAGER).",
         "operationId": "set_animal_lot_api_v1_animals__animal_id__lot_put",
         "parameters": [
           {
@@ -1402,6 +1424,7 @@
           "animals"
         ],
         "summary": "Animal Value For Date",
+        "description": "Value of the animal's milk on a day (ADMIN).",
         "operationId": "animal_value_for_date_api_v1_animals__animal_id__value_get",
         "parameters": [
           {
@@ -1456,6 +1479,7 @@
           "animals"
         ],
         "summary": "Presign Photo Upload",
+        "description": "URL to upload a photo of the animal (ADMIN, MANAGER).",
         "operationId": "presign_photo_upload_api_v1_animals__animal_id__photos_uploads_post",
         "parameters": [
           {
@@ -1509,6 +1533,7 @@
           "animals"
         ],
         "summary": "Confirm Photo",
+        "description": "Attach an uploaded photo to the animal (ADMIN, MANAGER).",
         "operationId": "confirm_photo_api_v1_animals__animal_id__photos_post",
         "parameters": [
           {
@@ -1560,6 +1585,7 @@
           "animals"
         ],
         "summary": "List Photos",
+        "description": "Photos of an animal.",
         "operationId": "list_photos_api_v1_animals__animal_id__photos_get",
         "parameters": [
           {
@@ -1607,6 +1633,7 @@
           "animals"
         ],
         "summary": "Update Photo",
+        "description": "Edit a photo of an animal (ADMIN, MANAGER).",
         "operationId": "update_photo_api_v1_animals__animal_id__photos__photo_id__put",
         "parameters": [
           {
@@ -1668,6 +1695,7 @@
           "animals"
         ],
         "summary": "Delete Photo",
+        "description": "Delete a photo of an animal (ADMIN).",
         "operationId": "delete_photo_api_v1_animals__animal_id__photos__photo_id__delete",
         "parameters": [
           {
@@ -1764,6 +1792,7 @@
           "animal-statuses"
         ],
         "summary": "List Animal Statuses",
+        "description": "Statuses an animal can have.",
         "operationId": "list_animal_statuses_api_v1_animals_statuses_list_get",
         "parameters": [
           {
@@ -1813,7 +1842,7 @@
           "animal-events"
         ],
         "summary": "Create Animal Event",
-        "description": "Register a new event for an animal.\n\nEvent types:\n- CALVING: Closes current lactation and opens a new one, sets status to LACTATING.\n  Credits the service that produced the calving: the latest CONFIRMED (or else\n  PENDING) service 240-310 days before it; earlier pending services close as OPEN.\n  With `data.calf`, creates the calf, whose sire is that service's bull unless\n  the payload gives one\n- DRY_OFF: Closes current lactation, sets status to DRY\n- SALE/DEATH/CULL: Sets disposition fields and blocks future productions\n- SERVICE/EMBRYO_TRANSFER: Records breeding/service information\n- BIRTH: Creates calf and parentage records\n- ABORTION: Records pregnancy loss\n- TRANSFER: Records location/lot changes",
+        "description": "Register a new event for an animal (ADMIN).\n\nEvent types:\n- CALVING: Closes current lactation and opens a new one, sets status to LACTATING.\n  Credits the service that produced the calving: the latest CONFIRMED (or else\n  PENDING) service 240-310 days before it; earlier pending services close as OPEN.\n  With `data.calf`, creates the calf, whose sire is that service's bull unless\n  the payload gives one\n- DRY_OFF: Closes current lactation, sets status to DRY\n- SALE/DEATH/CULL: Sets disposition fields and blocks future productions\n- SERVICE/EMBRYO_TRANSFER: Records breeding/service information\n- BIRTH: Creates calf and parentage records\n- ABORTION: Records pregnancy loss\n- TRANSFER: Records location/lot changes",
         "operationId": "create_animal_event_api_v1_animals__animal_id__events_post",
         "parameters": [
           {
@@ -1936,7 +1965,7 @@
           "animal-events"
         ],
         "summary": "Void Animal Event",
-        "description": "Void the animal's last (non-voided) event and undo its effects.\n\nADMIN and MANAGER only. The event stays on the timeline with `voided_at`,\n`void_reason` and `voided_by`.",
+        "description": "Void the animal's last (non-voided) event and undo its effects.\n\nADMIN only. The event stays on the timeline with `voided_at`,\n`void_reason` and `voided_by`.",
         "operationId": "void_animal_event_api_v1_animals__animal_id__events__event_id__void_post",
         "parameters": [
           {
@@ -2484,6 +2513,7 @@
           "health"
         ],
         "summary": "List Protocols",
+        "description": "Vaccine and treatment protocols of the farm.",
         "operationId": "list_protocols_api_v1_health_protocols_get",
         "parameters": [
           {
@@ -2529,6 +2559,7 @@
           "health"
         ],
         "summary": "Create Protocol",
+        "description": "Create a protocol (ADMIN, MANAGER, VETERINARIAN).",
         "operationId": "create_protocol_api_v1_health_protocols_post",
         "requestBody": {
           "required": true,
@@ -2650,6 +2681,7 @@
           "health"
         ],
         "summary": "Get Protocol",
+        "description": "One protocol.",
         "operationId": "get_protocol_api_v1_health_protocols__protocol_id__get",
         "parameters": [
           {
@@ -2691,6 +2723,7 @@
           "health"
         ],
         "summary": "Update Protocol",
+        "description": "Edit a protocol (ADMIN, MANAGER, VETERINARIAN).",
         "operationId": "update_protocol_api_v1_health_protocols__protocol_id__put",
         "parameters": [
           {
@@ -2846,6 +2879,7 @@
           "health"
         ],
         "summary": "Create Udder Test",
+        "description": "Record an udder test (ADMIN, MANAGER, VETERINARIAN).",
         "operationId": "create_udder_test_api_v1_udder_tests_post",
         "requestBody": {
           "required": true,
@@ -2887,6 +2921,7 @@
           "health"
         ],
         "summary": "Get Udder Test",
+        "description": "One udder test.",
         "operationId": "get_udder_test_api_v1_udder_tests__test_id__get",
         "parameters": [
           {
@@ -2928,6 +2963,7 @@
           "health"
         ],
         "summary": "Update Udder Test",
+        "description": "Edit an udder test (ADMIN, MANAGER, VETERINARIAN).",
         "operationId": "update_udder_test_api_v1_udder_tests__test_id__put",
         "parameters": [
           {
@@ -2979,6 +3015,7 @@
           "health"
         ],
         "summary": "Delete Udder Test",
+        "description": "Delete an udder test (ADMIN).",
         "operationId": "delete_udder_test_api_v1_udder_tests__test_id__delete",
         "parameters": [
           {
@@ -3015,6 +3052,7 @@
           "health"
         ],
         "summary": "List Animal Udder Tests",
+        "description": "Udder tests of an animal.",
         "operationId": "list_animal_udder_tests_api_v1_animals__animal_id__udder_tests_get",
         "parameters": [
           {
@@ -3479,6 +3517,7 @@
           "animal-certificates"
         ],
         "summary": "List Certificate Files",
+        "description": "Files attached to an animal's certificate.",
         "operationId": "list_certificate_files_api_v1_animals__animal_id__certificate_files_get",
         "parameters": [
           {
@@ -3526,6 +3565,7 @@
           "animal-certificates"
         ],
         "summary": "Delete Certificate File",
+        "description": "Delete a certificate file (ADMIN).",
         "operationId": "delete_certificate_file_api_v1_animals__animal_id__certificate_files__file_id__delete",
         "parameters": [
           {
@@ -3572,6 +3612,7 @@
           "breeds"
         ],
         "summary": "List Breeds",
+        "description": "Breeds of the catalog.",
         "operationId": "list_breeds_api_v1_breeds__get",
         "parameters": [
           {
@@ -3623,6 +3664,7 @@
           "breeds"
         ],
         "summary": "Create Breed",
+        "description": "Create a breed (ADMIN, MANAGER).",
         "operationId": "create_breed_api_v1_breeds__post",
         "requestBody": {
           "required": true,
@@ -3664,6 +3706,7 @@
           "breeds"
         ],
         "summary": "Update Breed",
+        "description": "Edit a breed (ADMIN, MANAGER).",
         "operationId": "update_breed_api_v1_breeds__breed_id__put",
         "parameters": [
           {
@@ -3715,6 +3758,7 @@
           "breeds"
         ],
         "summary": "Delete Breed",
+        "description": "Delete a breed (ADMIN, MANAGER), unless it is a system one.",
         "operationId": "delete_breed_api_v1_breeds__breed_id__delete",
         "parameters": [
           {
@@ -3751,6 +3795,7 @@
           "lots"
         ],
         "summary": "List Lots",
+        "description": "Lots of the farm.",
         "operationId": "list_lots_api_v1_lots__get",
         "parameters": [
           {
@@ -3802,6 +3847,7 @@
           "lots"
         ],
         "summary": "Create Lot",
+        "description": "Create a lot (ADMIN, MANAGER).",
         "operationId": "create_lot_api_v1_lots__post",
         "requestBody": {
           "required": true,
@@ -3843,6 +3889,7 @@
           "lots"
         ],
         "summary": "Update Lot",
+        "description": "Edit a lot (ADMIN, MANAGER).",
         "operationId": "update_lot_api_v1_lots__lot_id__put",
         "parameters": [
           {
@@ -3894,6 +3941,7 @@
           "lots"
         ],
         "summary": "Delete Lot",
+        "description": "Delete a lot (ADMIN, MANAGER). 409 if it still has animals.",
         "operationId": "delete_lot_api_v1_lots__lot_id__delete",
         "parameters": [
           {
@@ -4020,6 +4068,7 @@
           "buyers"
         ],
         "summary": "Create Buyer",
+        "description": "Create a buyer or supplier (ADMIN).",
         "operationId": "create_buyer_api_v1_buyers__post",
         "requestBody": {
           "required": true,
@@ -4115,6 +4164,7 @@
           "milk-prices"
         ],
         "summary": "List Prices",
+        "description": "Milk prices (ADMIN).",
         "operationId": "list_prices_api_v1_milk_prices__get",
         "parameters": [
           {
@@ -4200,6 +4250,7 @@
           "milk-prices"
         ],
         "summary": "Create Price",
+        "description": "Set the price of a day, general or for one buyer (ADMIN).",
         "operationId": "create_price_api_v1_milk_prices__post",
         "requestBody": {
           "required": true,
@@ -4241,6 +4292,7 @@
           "milk-prices"
         ],
         "summary": "Update Price",
+        "description": "Edit a milk price (ADMIN).",
         "operationId": "update_price_api_v1_milk_prices__price_id__put",
         "parameters": [
           {
@@ -4291,6 +4343,7 @@
           "milk-prices"
         ],
         "summary": "Delete Price",
+        "description": "Delete a milk price (ADMIN).",
         "operationId": "delete_price_api_v1_milk_prices__price_id__delete",
         "parameters": [
           {
@@ -4326,6 +4379,7 @@
           "milk-productions"
         ],
         "summary": "List Productions",
+        "description": "Milkings, newest first. Price and amount are null except for ADMIN.",
         "operationId": "list_productions_api_v1_milk_productions__get",
         "parameters": [
           {
@@ -4480,6 +4534,7 @@
           "milk-productions"
         ],
         "summary": "Create Production",
+        "description": "Record a cow's milking (ADMIN, MANAGER, WORKER).",
         "operationId": "create_production_api_v1_milk_productions__post",
         "requestBody": {
           "required": true,
@@ -4521,6 +4576,7 @@
           "milk-productions"
         ],
         "summary": "Create Productions Bulk",
+        "description": "Record the milking of several cows at once (ADMIN, MANAGER, WORKER).",
         "operationId": "create_productions_bulk_api_v1_milk_productions_bulk_post",
         "requestBody": {
           "content": {
@@ -4562,6 +4618,7 @@
           "milk-productions"
         ],
         "summary": "Update Production",
+        "description": "Edit a milking (ADMIN, MANAGER).",
         "operationId": "update_production_api_v1_milk_productions__production_id__put",
         "parameters": [
           {
@@ -4612,6 +4669,7 @@
           "milk-productions"
         ],
         "summary": "Delete Production",
+        "description": "Delete a milking (ADMIN, MANAGER).",
         "operationId": "delete_production_api_v1_milk_productions__production_id__delete",
         "parameters": [
           {
@@ -4731,6 +4789,7 @@
           "milk-deliveries"
         ],
         "summary": "List Deliveries",
+        "description": "Deliveries of a window (not for vets): the last 31 days by default, 366 days at most.\n\nPrices and amounts are null except for ADMIN.",
         "operationId": "list_deliveries_api_v1_milk_deliveries__get",
         "parameters": [
           {
@@ -4814,6 +4873,7 @@
           "milk-deliveries"
         ],
         "summary": "Create Delivery",
+        "description": "Record a delivery (ADMIN, MANAGER, WORKER), priced with its day's price.\n\nThe price and amount are stored for every role, but only ADMIN gets them back.",
         "operationId": "create_delivery_api_v1_milk_deliveries__post",
         "requestBody": {
           "required": true,
@@ -4906,6 +4966,7 @@
           "milk-deliveries"
         ],
         "summary": "Delete Delivery",
+        "description": "Delete a delivery (ADMIN, MANAGER).",
         "operationId": "delete_delivery_api_v1_milk_deliveries__delivery_id__delete",
         "parameters": [
           {
@@ -4941,6 +5002,7 @@
           "milk-deliveries"
         ],
         "summary": "Summary",
+        "description": "Liters and amount delivered per period (not for vets; the amount only for ADMIN).",
         "operationId": "summary_api_v1_milk_deliveries_summary_get",
         "parameters": [
           {
@@ -5023,7 +5085,7 @@
           "milk-deliveries"
         ],
         "summary": "Reconciliation",
-        "description": "Produced vs discarded (withdrawal) vs sellable vs delivered, per day and in total.",
+        "description": "Produced vs discarded (withdrawal) vs sellable vs delivered, per day and in total\n(not for vets; amounts only for ADMIN).",
         "operationId": "reconciliation_api_v1_milk_deliveries_reconciliation_get",
         "parameters": [
           {
@@ -5077,6 +5139,7 @@
           "settings"
         ],
         "summary": "Get Billing Settings",
+        "description": "Milk units, default buyer and default price (`default_price_per_l` only for ADMIN).",
         "operationId": "get_billing_settings_api_v1_settings_billing_get",
         "responses": {
           "200": {
@@ -5096,6 +5159,7 @@
           "settings"
         ],
         "summary": "Update Billing Settings",
+        "description": "Edit the milk defaults (ADMIN).",
         "operationId": "update_billing_settings_api_v1_settings_billing_put",
         "requestBody": {
           "content": {
@@ -5137,6 +5201,7 @@
           "settings"
         ],
         "summary": "Get Tenant Identity",
+        "description": "The farm's name and location.",
         "operationId": "get_tenant_identity_api_v1_settings_tenant_get",
         "responses": {
           "200": {
@@ -5156,6 +5221,7 @@
           "settings"
         ],
         "summary": "Update Tenant Identity",
+        "description": "Edit the farm's name and location (ADMIN).",
         "operationId": "update_tenant_identity_api_v1_settings_tenant_patch",
         "requestBody": {
           "content": {
@@ -5217,6 +5283,7 @@
           "settings"
         ],
         "summary": "Update Breeding Settings",
+        "description": "Edit when a heifer is ready to breed (ADMIN).",
         "operationId": "update_breeding_settings_api_v1_settings_breeding_put",
         "requestBody": {
           "content": {
@@ -5494,6 +5561,7 @@
           "dashboard"
         ],
         "summary": "Get Top Producers",
+        "description": "Animals that gave the most milk on a day.",
         "operationId": "get_top_producers_api_v1_dashboard_top_producers_get",
         "parameters": [
           {
@@ -5548,6 +5616,7 @@
           "dashboard"
         ],
         "summary": "Get Daily Progress",
+        "description": "Progress of the milkings of a day.",
         "operationId": "get_daily_progress_api_v1_dashboard_daily_progress_get",
         "parameters": [
           {
@@ -5756,6 +5825,7 @@
           "dashboard"
         ],
         "summary": "Get Admin Overview",
+        "description": "Month to date of the farm, with its money (ADMIN).",
         "operationId": "get_admin_overview_api_v1_dashboard_admin_overview_get",
         "parameters": [
           {
@@ -5799,6 +5869,7 @@
           "dashboard"
         ],
         "summary": "Get Reproduction Kpis",
+        "description": "Reproduction indicators of a range, compared with the previous period.",
         "operationId": "get_reproduction_kpis_api_v1_dashboard_reproduction_kpis_get",
         "parameters": [
           {
@@ -5852,6 +5923,7 @@
           "dashboard"
         ],
         "summary": "List Reproductive Animals Endpoint",
+        "description": "Females with their reproductive status, with filters and sorting.",
         "operationId": "list_reproductive_animals_endpoint_api_v1_dashboard_reproductive_animals_get",
         "parameters": [
           {
@@ -6207,6 +6279,7 @@
           "costs"
         ],
         "summary": "List Farm Costs",
+        "description": "Farm costs, newest first, with their total (ADMIN).",
         "operationId": "list_farm_costs_api_v1_farm_costs_get",
         "parameters": [
           {
@@ -6330,6 +6403,7 @@
           "costs"
         ],
         "summary": "Create Farm Cost",
+        "description": "Record a cost (ADMIN).",
         "operationId": "create_farm_cost_api_v1_farm_costs_post",
         "requestBody": {
           "required": true,
@@ -6371,6 +6445,7 @@
           "costs"
         ],
         "summary": "Get Farm Cost",
+        "description": "One cost (ADMIN).",
         "operationId": "get_farm_cost_api_v1_farm_costs__cost_id__get",
         "parameters": [
           {
@@ -6412,6 +6487,7 @@
           "costs"
         ],
         "summary": "Update Farm Cost",
+        "description": "Edit a cost (ADMIN).",
         "operationId": "update_farm_cost_api_v1_farm_costs__cost_id__put",
         "parameters": [
           {
@@ -6463,6 +6539,7 @@
           "costs"
         ],
         "summary": "Delete Farm Cost",
+        "description": "Delete a cost (ADMIN).",
         "operationId": "delete_farm_cost_api_v1_farm_costs__cost_id__delete",
         "parameters": [
           {
@@ -6499,6 +6576,7 @@
           "costs"
         ],
         "summary": "List Contracts",
+        "description": "Grazing contracts (ADMIN).",
         "operationId": "list_contracts_api_v1_grazing_contracts_get",
         "responses": {
           "200": {
@@ -6522,6 +6600,7 @@
           "costs"
         ],
         "summary": "Create Contract",
+        "description": "Create a grazing contract (ADMIN).",
         "operationId": "create_contract_api_v1_grazing_contracts_post",
         "requestBody": {
           "content": {
@@ -6563,6 +6642,7 @@
           "costs"
         ],
         "summary": "Update Contract",
+        "description": "Edit a grazing contract (ADMIN).",
         "operationId": "update_contract_api_v1_grazing_contracts__contract_id__put",
         "parameters": [
           {
@@ -6614,6 +6694,7 @@
           "costs"
         ],
         "summary": "Delete Contract",
+        "description": "Delete a grazing contract (ADMIN).",
         "operationId": "delete_contract_api_v1_grazing_contracts__contract_id__delete",
         "parameters": [
           {
@@ -6650,6 +6731,7 @@
           "costs"
         ],
         "summary": "List Stays",
+        "description": "Animals of a contract and their days on it (ADMIN).",
         "operationId": "list_stays_api_v1_grazing_contracts__contract_id__animals_get",
         "parameters": [
           {
@@ -6843,6 +6925,7 @@
           "livestock-trades"
         ],
         "summary": "List Trades",
+        "description": "Purchases and sales of animals, with their totals (ADMIN).",
         "operationId": "list_trades_api_v1_livestock_trades_get",
         "parameters": [
           {
@@ -7064,6 +7147,7 @@
           "livestock-trades"
         ],
         "summary": "Get Trade",
+        "description": "A purchase or sale with its animals (ADMIN).",
         "operationId": "get_trade_api_v1_livestock_trades__trade_id__get",
         "parameters": [
           {
@@ -7105,6 +7189,7 @@
           "livestock-trades"
         ],
         "summary": "Update Trade",
+        "description": "Edit the terms of a trade (ADMIN).",
         "operationId": "update_trade_api_v1_livestock_trades__trade_id__put",
         "parameters": [
           {
@@ -7158,6 +7243,7 @@
           "livestock-trades"
         ],
         "summary": "Create Sale",
+        "description": "Sell one or more animals (ADMIN).",
         "operationId": "create_sale_api_v1_livestock_trades_sales_post",
         "requestBody": {
           "content": {
@@ -7199,6 +7285,7 @@
           "livestock-trades"
         ],
         "summary": "Create Purchase",
+        "description": "Buy one or more animals (ADMIN).",
         "operationId": "create_purchase_api_v1_livestock_trades_purchases_post",
         "requestBody": {
           "content": {
@@ -7282,6 +7369,7 @@
           "livestock-trades"
         ],
         "summary": "Add Animals",
+        "description": "Add animals to a trade (ADMIN).",
         "operationId": "add_animals_api_v1_livestock_trades__trade_id__animals_post",
         "parameters": [
           {
@@ -7335,6 +7423,7 @@
           "livestock-trades"
         ],
         "summary": "Update Line",
+        "description": "Edit one animal's line in a trade (ADMIN).",
         "operationId": "update_line_api_v1_livestock_trades__trade_id__animals__animal_id__put",
         "parameters": [
           {
@@ -7398,6 +7487,7 @@
           "livestock-trades"
         ],
         "summary": "Remove Animal",
+        "description": "Take an animal out of a trade and undo its effects (ADMIN).",
         "operationId": "remove_animal_api_v1_livestock_trades__trade_id__animals__animal_id__remove_post",
         "parameters": [
           {
@@ -7461,6 +7551,7 @@
           "livestock-trades"
         ],
         "summary": "Void Trade",
+        "description": "Void a trade and undo its effects (ADMIN).",
         "operationId": "void_trade_api_v1_livestock_trades__trade_id__void_post",
         "parameters": [
           {
@@ -7514,6 +7605,7 @@
           "livestock-prices"
         ],
         "summary": "List Prices",
+        "description": "Reference prices of live animals (ADMIN).",
         "operationId": "list_prices_api_v1_livestock_prices_get",
         "responses": {
           "200": {
@@ -7537,6 +7629,7 @@
           "livestock-prices"
         ],
         "summary": "Create Price",
+        "description": "Add a reference price (ADMIN).",
         "operationId": "create_price_api_v1_livestock_prices_post",
         "requestBody": {
           "content": {
@@ -7578,6 +7671,7 @@
           "livestock-prices"
         ],
         "summary": "Delete Price",
+        "description": "Delete a reference price (ADMIN).",
         "operationId": "delete_price_api_v1_livestock_prices__price_id__delete",
         "parameters": [
           {
@@ -7730,6 +7824,7 @@
           "weights"
         ],
         "summary": "List Animal Weights",
+        "description": "Weights of an animal, with its daily gain and projection.",
         "operationId": "list_animal_weights_api_v1_animals__animal_id__weights_get",
         "parameters": [
           {
@@ -7771,6 +7866,7 @@
           "weights"
         ],
         "summary": "Create Animal Weight",
+        "description": "Record a weight (all roles).",
         "operationId": "create_animal_weight_api_v1_animals__animal_id__weights_post",
         "parameters": [
           {
@@ -7824,6 +7920,7 @@
           "weights"
         ],
         "summary": "Update Animal Weight",
+        "description": "Edit a weight (all roles).",
         "operationId": "update_animal_weight_api_v1_animals__animal_id__weights__weight_id__put",
         "parameters": [
           {
@@ -7885,6 +7982,7 @@
           "weights"
         ],
         "summary": "Delete Animal Weight",
+        "description": "Delete a weight (ADMIN, MANAGER).",
         "operationId": "delete_animal_weight_api_v1_animals__animal_id__weights__weight_id__delete",
         "parameters": [
           {
@@ -7953,7 +8051,7 @@
           "reports"
         ],
         "summary": "Generate Production Report",
-        "description": "Generate production report",
+        "description": "Production report (not for vets; amounts only for ADMIN).",
         "operationId": "generate_production_report_api_v1_reports_production_post",
         "requestBody": {
           "content": {
@@ -7995,7 +8093,7 @@
           "reports"
         ],
         "summary": "Generate Financial Report",
-        "description": "Generate financial report",
+        "description": "Financial report (ADMIN).",
         "operationId": "generate_financial_report_api_v1_reports_financial_post",
         "requestBody": {
           "content": {
@@ -8037,7 +8135,7 @@
           "reports"
         ],
         "summary": "Generate Animals Report",
-        "description": "Generate animals report",
+        "description": "Animals report (not for vets).",
         "operationId": "generate_animals_report_api_v1_reports_animals_post",
         "requestBody": {
           "content": {
@@ -8079,7 +8177,7 @@
           "reports"
         ],
         "summary": "Generate Health Report",
-        "description": "Health events of the range by type, active withdrawals, udder and protocols due.",
+        "description": "Health events of the range by type, active withdrawals, udder and protocols due\n(all roles; costs not for WORKER).",
         "operationId": "generate_health_report_api_v1_reports_health_post",
         "requestBody": {
           "content": {
@@ -8121,7 +8219,7 @@
           "reports"
         ],
         "summary": "Export All Reports",
-        "description": "Export all reports",
+        "description": "Export all reports (the financial one included: ADMIN)",
         "operationId": "export_all_reports_api_v1_reports_export_all_post",
         "parameters": [
           {
@@ -8193,7 +8291,7 @@
           "reports"
         ],
         "summary": "Get Margin Report",
-        "description": "Monthly income over feed cost (IOFC) and margin, per liter and per milking\ncow per day, and per lot when costs are assigned to lots (ADMIN, MANAGER).\nSee application.services.margin for the formulas.",
+        "description": "Monthly income over feed cost (IOFC) and margin, per liter and per milking\ncow per day, and per lot when costs are assigned to lots (ADMIN).\nSee application.services.margin for the formulas.",
         "operationId": "get_margin_report_api_v1_reports_margin_get",
         "parameters": [
           {
@@ -8263,7 +8361,7 @@
           "reports"
         ],
         "summary": "Get Herd Report",
-        "description": "Hato: stock by category, monthly entries and exits, mortality and weaning\n(all roles; see application.services.herd_report).",
+        "description": "Hato: stock by category, monthly entries and exits, mortality and weaning\n(not for vets; see application.services.herd_report).",
         "operationId": "get_herd_report_api_v1_reports_herd_get",
         "parameters": [
           {
@@ -8333,7 +8431,7 @@
           "reports"
         ],
         "summary": "Get Beef Report",
-        "description": "Carne: the herd's value today and the result of the animals sold in the\nrange, per animal and per lot (ADMIN, MANAGER; see application.services.beef).",
+        "description": "Carne: the herd's value today and the result of the animals sold in the\nrange, per animal and per lot (ADMIN; see application.services.beef).",
         "operationId": "get_beef_report_api_v1_reports_beef_get",
         "parameters": [
           {
@@ -8619,6 +8717,7 @@
           "genealogy"
         ],
         "summary": "Animal Offspring",
+        "description": "Offspring of an animal.",
         "operationId": "animal_offspring_api_v1_animals__animal_id__offspring_get",
         "parameters": [
           {
@@ -8714,6 +8813,7 @@
           "genealogy"
         ],
         "summary": "Animal Siblings",
+        "description": "Siblings of an animal.",
         "operationId": "animal_siblings_api_v1_animals__animal_id__siblings_get",
         "parameters": [
           {
@@ -8757,6 +8857,7 @@
           "genealogy"
         ],
         "summary": "Animal Progeny Production",
+        "description": "Milk production of an animal's daughters.",
         "operationId": "animal_progeny_production_api_v1_animals__animal_id__offspring_production_get",
         "parameters": [
           {
@@ -8800,6 +8901,7 @@
           "genealogy"
         ],
         "summary": "Sire Progeny Production",
+        "description": "Milk production of a sire's daughters.",
         "operationId": "sire_progeny_production_api_v1_reproduction_sires__sire_id__offspring_production_get",
         "parameters": [
           {
@@ -8865,6 +8967,7 @@
           "genealogy"
         ],
         "summary": "Animal Progeny Metrics",
+        "description": "Summary figures of an animal's offspring.",
         "operationId": "animal_progeny_metrics_api_v1_animals__animal_id__offspring_metrics_get",
         "parameters": [
           {
@@ -8908,6 +9011,7 @@
           "genealogy"
         ],
         "summary": "Sire Progeny Metrics",
+        "description": "Summary figures of a sire's offspring.",
         "operationId": "sire_progeny_metrics_api_v1_reproduction_sires__sire_id__offspring_metrics_get",
         "parameters": [
           {
@@ -8951,6 +9055,7 @@
           "genealogy"
         ],
         "summary": "Animal Ancestry",
+        "description": "Ancestors of an animal.",
         "operationId": "animal_ancestry_api_v1_animals__animal_id__ancestry_get",
         "parameters": [
           {
@@ -8994,6 +9099,7 @@
           "genealogy"
         ],
         "summary": "Unlink Animal Offspring",
+        "description": "Unlink an offspring from its parent (ADMIN, MANAGER).",
         "operationId": "unlink_animal_offspring_api_v1_animals__animal_id__offspring__child_id__delete",
         "parameters": [
           {
@@ -9040,6 +9146,7 @@
           "genealogy"
         ],
         "summary": "Sire Offspring",
+        "description": "Offspring of a sire of the catalog.",
         "operationId": "sire_offspring_api_v1_reproduction_sires__sire_id__offspring_get",
         "parameters": [
           {
@@ -9081,6 +9188,7 @@
           "genealogy"
         ],
         "summary": "Link Sire Offspring",
+        "description": "Link an animal as offspring of a sire (ADMIN, MANAGER).",
         "operationId": "link_sire_offspring_api_v1_reproduction_sires__sire_id__offspring_post",
         "parameters": [
           {
@@ -9134,6 +9242,7 @@
           "genealogy"
         ],
         "summary": "Unlink Sire Offspring",
+        "description": "Unlink an offspring from a sire (ADMIN, MANAGER).",
         "operationId": "unlink_sire_offspring_api_v1_reproduction_sires__sire_id__offspring__child_id__delete",
         "parameters": [
           {
@@ -9180,6 +9289,7 @@
           "reproduction"
         ],
         "summary": "Create Sire Endpoint",
+        "description": "Add a sire to the catalog (ADMIN, MANAGER).",
         "operationId": "create_sire_endpoint_api_v1_reproduction_sires_post",
         "requestBody": {
           "required": true,
@@ -9219,6 +9329,7 @@
           "reproduction"
         ],
         "summary": "List Sires Endpoint",
+        "description": "Sires of the catalog.",
         "operationId": "list_sires_endpoint_api_v1_reproduction_sires_get",
         "parameters": [
           {
@@ -9301,6 +9412,7 @@
           "reproduction"
         ],
         "summary": "Sire Performance Summary Endpoint",
+        "description": "Results of every sire in a range.",
         "operationId": "sire_performance_summary_endpoint_api_v1_reproduction_sires_performance_summary_get",
         "parameters": [
           {
@@ -9436,6 +9548,7 @@
           "reproduction"
         ],
         "summary": "Get Sire Endpoint",
+        "description": "One sire.",
         "operationId": "get_sire_endpoint_api_v1_reproduction_sires__sire_id__get",
         "parameters": [
           {
@@ -9477,6 +9590,7 @@
           "reproduction"
         ],
         "summary": "Update Sire Endpoint",
+        "description": "Edit a sire (ADMIN, MANAGER).",
         "operationId": "update_sire_endpoint_api_v1_reproduction_sires__sire_id__put",
         "parameters": [
           {
@@ -9528,6 +9642,7 @@
           "reproduction"
         ],
         "summary": "Delete Sire Endpoint",
+        "description": "Delete a sire (ADMIN).",
         "operationId": "delete_sire_endpoint_api_v1_reproduction_sires__sire_id__delete",
         "parameters": [
           {
@@ -9564,6 +9679,7 @@
           "reproduction"
         ],
         "summary": "Sire Performance Endpoint",
+        "description": "Results of one sire.",
         "operationId": "sire_performance_endpoint_api_v1_reproduction_sires__sire_id__performance_get",
         "parameters": [
           {
@@ -9607,6 +9723,7 @@
           "reproduction"
         ],
         "summary": "Add Semen Stock Endpoint",
+        "description": "Add a batch of straws (ADMIN, MANAGER). The cost is ignored unless ADMIN sends it.",
         "operationId": "add_semen_stock_endpoint_api_v1_reproduction_semen_post",
         "requestBody": {
           "required": true,
@@ -9646,6 +9763,7 @@
           "reproduction"
         ],
         "summary": "List Semen Stock Endpoint",
+        "description": "Semen batches with their bull. `cost_per_straw` is null except for ADMIN.",
         "operationId": "list_semen_stock_endpoint_api_v1_reproduction_semen_get",
         "parameters": [
           {
@@ -9729,6 +9847,7 @@
           "reproduction"
         ],
         "summary": "Autocomplete Values Endpoint",
+        "description": "Suppliers, batches, tanks and canisters already used, to suggest in the form.",
         "operationId": "autocomplete_values_endpoint_api_v1_reproduction_semen_autocomplete_get",
         "responses": {
           "200": {
@@ -9750,6 +9869,7 @@
           "reproduction"
         ],
         "summary": "Get Semen Stock Endpoint",
+        "description": "One semen batch. `cost_per_straw` is null except for ADMIN.",
         "operationId": "get_semen_stock_endpoint_api_v1_reproduction_semen__stock_id__get",
         "parameters": [
           {
@@ -9791,6 +9911,7 @@
           "reproduction"
         ],
         "summary": "Update Semen Stock Endpoint",
+        "description": "Edit a batch (ADMIN, MANAGER). The cost only changes when ADMIN sends it.",
         "operationId": "update_semen_stock_endpoint_api_v1_reproduction_semen__stock_id__put",
         "parameters": [
           {
@@ -9842,6 +9963,7 @@
           "reproduction"
         ],
         "summary": "Delete Semen Stock Endpoint",
+        "description": "Delete a batch (ADMIN).",
         "operationId": "delete_semen_stock_endpoint_api_v1_reproduction_semen__stock_id__delete",
         "parameters": [
           {
@@ -9878,6 +10000,7 @@
           "reproduction"
         ],
         "summary": "Create Insemination Endpoint",
+        "description": "Record a service (ADMIN, MANAGER, VETERINARIAN).",
         "operationId": "create_insemination_endpoint_api_v1_reproduction_inseminations_post",
         "requestBody": {
           "required": true,
@@ -9917,6 +10040,7 @@
           "reproduction"
         ],
         "summary": "List Inseminations Endpoint",
+        "description": "Services, with filters.",
         "operationId": "list_inseminations_endpoint_api_v1_reproduction_inseminations_get",
         "parameters": [
           {
@@ -10089,6 +10213,7 @@
           "reproduction"
         ],
         "summary": "Distinct Technicians Endpoint",
+        "description": "Technicians already used, to suggest in the form.",
         "operationId": "distinct_technicians_endpoint_api_v1_reproduction_inseminations_technicians_get",
         "responses": {
           "200": {
@@ -10182,6 +10307,7 @@
           "reproduction"
         ],
         "summary": "Get Insemination Endpoint",
+        "description": "One service.",
         "operationId": "get_insemination_endpoint_api_v1_reproduction_inseminations__insemination_id__get",
         "parameters": [
           {
@@ -10223,6 +10349,7 @@
           "reproduction"
         ],
         "summary": "Update Insemination Endpoint",
+        "description": "Edit a service or its recorded result (ADMIN, MANAGER).",
         "operationId": "update_insemination_endpoint_api_v1_reproduction_inseminations__insemination_id__put",
         "parameters": [
           {
@@ -10274,6 +10401,7 @@
           "reproduction"
         ],
         "summary": "Delete Insemination Endpoint",
+        "description": "Delete a service, and its event on the timeline (ADMIN).",
         "operationId": "delete_insemination_endpoint_api_v1_reproduction_inseminations__insemination_id__delete",
         "parameters": [
           {
@@ -10310,6 +10438,7 @@
           "reproduction"
         ],
         "summary": "Pregnancy Check Endpoint",
+        "description": "Record the pregnancy check of a service (ADMIN, MANAGER, VETERINARIAN).",
         "operationId": "pregnancy_check_endpoint_api_v1_reproduction_inseminations__insemination_id__pregnancy_check_post",
         "parameters": [
           {
@@ -10363,6 +10492,7 @@
           "devices"
         ],
         "summary": "Register Device Token",
+        "description": "Register this phone for the user's push notifications.",
         "operationId": "register_device_token_api_v1_devices_tokens_post",
         "requestBody": {
           "content": {
@@ -10402,6 +10532,7 @@
           "devices"
         ],
         "summary": "Delete Device Token",
+        "description": "Stop push notifications on this phone.",
         "operationId": "delete_device_token_api_v1_devices_tokens_delete",
         "requestBody": {
           "content": {
@@ -10443,6 +10574,7 @@
           "access-requests"
         ],
         "summary": "Submit Access Request",
+        "description": "Ask for access to LecheFacil (public). Emails the super admins.",
         "operationId": "submit_access_request_api_v1_access_requests__post",
         "requestBody": {
           "required": true,
@@ -10482,6 +10614,7 @@
           "access-requests"
         ],
         "summary": "List Access Requests",
+        "description": "Access requests (super admin).",
         "operationId": "list_access_requests_api_v1_access_requests__get",
         "parameters": [
           {
@@ -10554,6 +10687,7 @@
           "access-requests"
         ],
         "summary": "Get Access Request",
+        "description": "One access request (super admin).",
         "operationId": "get_access_request_api_v1_access_requests__request_id__get",
         "parameters": [
           {
@@ -10597,6 +10731,7 @@
           "access-requests"
         ],
         "summary": "Approve Access Request Endpoint",
+        "description": "Approve a request and email the applicant (super admin).",
         "operationId": "approve_access_request_endpoint_api_v1_access_requests__request_id__approve_post",
         "parameters": [
           {
@@ -10657,6 +10792,7 @@
           "access-requests"
         ],
         "summary": "Reject Access Request Endpoint",
+        "description": "Reject a request and email the applicant (super admin).",
         "operationId": "reject_access_request_endpoint_api_v1_access_requests__request_id__reject_post",
         "parameters": [
           {
@@ -11330,6 +11466,7 @@
           "health"
         ],
         "summary": "Health",
+        "description": "The API is up (public).",
         "operationId": "health_api_v1_health_get",
         "responses": {
           "200": {
@@ -15737,7 +15874,14 @@
             "title": "Total Liters"
           },
           "total_amount": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Total Amount"
           }
         },
@@ -19999,7 +20143,14 @@
             "title": "Buyer Id"
           },
           "price_snapshot": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Price Snapshot"
           },
           "currency": {
@@ -20007,7 +20158,14 @@
             "title": "Currency"
           },
           "amount": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Amount"
           },
           "notes": {
@@ -20090,12 +20248,26 @@
             "title": "Bacteria Ufc"
           },
           "quality_adjustment_per_liter": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Quality Adjustment Per Liter",
             "default": "0"
           },
           "quality_adjustment_total": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Quality Adjustment Total",
             "default": "0"
           },
@@ -22955,17 +23127,38 @@
             "title": "Difference"
           },
           "delivered_amount": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Delivered Amount",
             "default": "0"
           },
           "quality_adjustment": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Quality Adjustment",
             "default": "0"
           },
           "delivered_amount_with_quality": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Delivered Amount With Quality",
             "default": "0"
           }
@@ -23004,17 +23197,38 @@
             "title": "Difference"
           },
           "delivered_amount": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Delivered Amount",
             "default": "0"
           },
           "quality_adjustment": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Quality Adjustment",
             "default": "0"
           },
           "delivered_amount_with_quality": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Delivered Amount With Quality",
             "default": "0"
           }

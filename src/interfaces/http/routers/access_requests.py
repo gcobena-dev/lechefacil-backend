@@ -284,6 +284,7 @@ async def submit_access_request(
     settings: Settings = Depends(get_app_settings),
     uow=Depends(get_uow),
 ) -> AccessRequestSubmitResponse:
+    """Ask for access to LecheFacil (public). Emails the super admins."""
     requester_user_id = _try_extract_user_id(request)
     result = await submit.execute(
         uow=uow,
@@ -322,6 +323,7 @@ async def list_access_requests(
     super_admin: SuperAdminContext = Depends(get_super_admin_context),
     uow=Depends(get_uow),
 ) -> AccessRequestList:
+    """Access requests (super admin)."""
     status_enum: AccessRequestStatus | None = None
     if status:
         try:
@@ -341,6 +343,7 @@ async def get_access_request(
     super_admin: SuperAdminContext = Depends(get_super_admin_context),
     uow=Depends(get_uow),
 ) -> AccessRequestDetail:
+    """One access request (super admin)."""
     row = await uow.access_requests.get(request_id)
     if row is None:
         raise NotFound("Access request not found")
@@ -357,6 +360,7 @@ async def approve_access_request_endpoint(
     password_hasher: PasswordHasher = Depends(get_password_hasher),
     settings: Settings = Depends(get_app_settings),
 ) -> AccessRequestDetail:
+    """Approve a request and email the applicant (super admin)."""
     notes = payload.notes if payload else None
     result = await approve.execute(
         uow=uow,
@@ -393,6 +397,7 @@ async def reject_access_request_endpoint(
     uow=Depends(get_uow),
     settings: Settings = Depends(get_app_settings),
 ) -> AccessRequestDetail:
+    """Reject a request and email the applicant (super admin)."""
     notes = payload.notes if payload else None
     result = await reject.execute(
         uow=uow,

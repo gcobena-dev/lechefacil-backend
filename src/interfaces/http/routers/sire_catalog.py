@@ -37,6 +37,7 @@ async def create_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Add a sire to the catalog (ADMIN, MANAGER)."""
     if not context.role.can_manage_sires():
         raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = create_sire.CreateSireInput(
@@ -63,6 +64,7 @@ async def list_sires_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Sires of the catalog."""
     result = await list_sires.execute(
         uow,
         context.tenant_id,
@@ -87,6 +89,7 @@ async def sire_performance_summary_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Results of every sire in a range."""
     dt_from = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
     dt_to = datetime.combine(date_to, datetime.max.time().replace(microsecond=0), tzinfo=UTC)
     items = await sire_performance_summary.execute(
@@ -147,6 +150,7 @@ async def get_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """One sire."""
     sire = await uow.sire_catalog.get(context.tenant_id, sire_id)
     if not sire:
         raise HTTPException(status_code=404, detail="Sire not found")
@@ -160,6 +164,7 @@ async def update_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a sire (ADMIN, MANAGER)."""
     if not context.role.can_manage_sires():
         raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = update_sire.UpdateSireInput(
@@ -178,6 +183,7 @@ async def delete_sire_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete a sire (ADMIN)."""
     if not context.role.can_delete():
         raise PermissionDenied("Only admins can delete sires or semen stock")
     await delete_sire.execute(uow, context.tenant_id, sire_id)
@@ -190,6 +196,7 @@ async def sire_performance_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Results of one sire."""
     result = await sire_performance_report.execute(uow, context.tenant_id, sire_id)
     return {
         "sire": result.sire,

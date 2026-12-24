@@ -87,6 +87,7 @@ async def read_me(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> MeResponse:
+    """The signed-in user, with their role in the current farm."""
     result = await get_me.execute(
         user_id=context.user_id,
         email=context.email,
@@ -124,6 +125,7 @@ async def login(
     jwt_service: JWTService = Depends(get_jwt_service),
     settings=Depends(get_app_settings),
 ) -> LoginResponse:
+    """Sign in (public). Returns the access token and sets the refresh cookie."""
     result = await login_user.execute(
         uow=uow,
         payload=login_user.LoginInput(
@@ -172,6 +174,7 @@ async def register_user_endpoint(
     uow=Depends(get_uow),
     password_hasher: PasswordHasher = Depends(get_password_hasher),
 ) -> RegisterResponse:
+    """Create a user in the farm (ADMIN)."""
     # An admin creates users only in the farm they are working in
     if payload.tenant_id != context.tenant_id:
         raise PermissionDenied("Cannot create users in a different tenant")
@@ -197,6 +200,7 @@ async def change_password_endpoint(
     uow=Depends(get_uow),
     password_hasher: PasswordHasher = Depends(get_password_hasher),
 ) -> ChangePasswordResponse:
+    """Change your password. ADMIN may change another user's."""
     await change_password.execute(
         uow=uow,
         requester_id=context.user_id,
@@ -218,6 +222,9 @@ async def forgot_password_endpoint(
     uow=Depends(get_uow),
     settings=Depends(get_app_settings),
 ) -> ForgotPasswordResponse:
+    """Email a link to reset the password (public). Always answers OK, so that it does
+    not reveal which emails exist.
+    """
     # Always respond OK to avoid email enumeration
     try:
         import secrets
@@ -390,6 +397,7 @@ async def register_tenant_endpoint(
     password_hasher: PasswordHasher = Depends(get_password_hasher),
     settings=Depends(get_app_settings),
 ) -> RegisterTenantResponse:
+    """Create a farm and its first ADMIN. Needs the `X-Bootstrap-Key` header."""
     import secrets
 
     from src.application.errors import PermissionDenied
@@ -483,6 +491,7 @@ async def register_tenant_endpoint(
 
 @router.get("/auth/profile", response_model=UserProfileResponse)
 async def auth_profile(request: Request, uow=Depends(get_uow)) -> UserProfileResponse:
+    """Profile of the signed-in user (no farm needed)."""
     from src.application.errors import AuthError
 
     authorization = request.headers.get("Authorization")
@@ -515,6 +524,7 @@ async def auth_profile(request: Request, uow=Depends(get_uow)) -> UserProfileRes
 
 @router.get("/auth/my-tenants", response_model=list[MembershipSchema])
 async def my_tenants(request: Request, uow=Depends(get_uow)) -> list[MembershipSchema]:
+    """Farms of the signed-in user and their role in each (no farm needed)."""
     from src.application.errors import AuthError
 
     authorization = request.headers.get("Authorization")
@@ -546,6 +556,7 @@ async def add_membership_endpoint(
     request: Request = None,  # type: ignore[assignment]
     settings=Depends(get_app_settings),
 ) -> AddMembershipResponse:
+    """Add a user to the farm with a role (ADMIN)."""
     # Only ADMINs of the tenant in header can manage users for that tenant
     if not context.role.can_manage_users():
         from src.application.errors import PermissionDenied
@@ -671,6 +682,7 @@ async def add_membership_endpoint(
 async def refresh_token(
     request: Request, response: Response, uow=Depends(get_uow), settings=Depends(get_app_settings)
 ) -> LoginResponse:
+    """New access token from the refresh token (cookie, Bearer header or body)."""
     jwt_service: JWTService | None = getattr(request.app.state, "jwt_service", None)
     if jwt_service is None:
         raise RuntimeError("JWT service not configured")
@@ -743,6 +755,7 @@ async def refresh_token(
 
 @router.post("/auth/logout")
 async def logout_endpoint(response: Response) -> dict[str, str]:
+    """Sign out: clears the refresh cookie."""
     response.delete_cookie(key="refresh_token", path="/")
     return {"status": "ok"}
 
@@ -753,6 +766,7 @@ async def update_profile_endpoint(
     user_id=Depends(get_token_user_id),
     uow=Depends(get_uow),
 ) -> UpdateProfileResponse:
+    """Edit your own profile (no farm needed)."""
     result = await update_profile.execute(
         uow=uow,
         payload=update_profile.UpdateProfileInput(
@@ -775,6 +789,7 @@ async def self_register_endpoint(
     uow=Depends(get_uow),
     password_hasher: PasswordHasher = Depends(get_password_hasher),
 ) -> SelfRegisterResponse:
+    """Create an account without a farm (public). To sign in, use `/auth/login`."""
     result = await register_account.execute(
         uow=uow,
         payload=register_account.SelfRegisterInput(
@@ -801,6 +816,7 @@ async def list_tenant_users_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> UsersListResponse:
+    """Users of the farm and their roles (ADMIN)."""
     if not context.role.can_manage_users():
         raise PermissionDenied("Only admins can list users")
     from uuid import UUID
@@ -872,6 +888,7 @@ async def update_membership_role_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> UpdateMembershipRoleResponse:
+    """Change a user's role (ADMIN). Nobody can change their own."""
     from uuid import UUID
 
     tenant_uuid = UUID(tenant_id)
@@ -912,6 +929,7 @@ async def remove_membership_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> RemoveMembershipResponse:
+    """Remove a user from the farm (ADMIN)."""
     from uuid import UUID
 
     tenant_uuid = UUID(tenant_id)

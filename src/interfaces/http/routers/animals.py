@@ -165,6 +165,7 @@ async def list_animals_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalsListResponse:
+    """Animals of the farm, with filters, sorting and their live status."""
     cursor_uuid = UUID(cursor) if cursor else None
     # Best-effort storage service for signed URLs (may be missing in tests)
     storage_svc = getattr(getattr(request.app, "state", None), "storage_service", None)
@@ -344,6 +345,7 @@ async def create_animal_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalResponse:
+    """Create an animal (ADMIN, MANAGER)."""
     # Try to resolve legacy status string to status_id if provided
     status_id = payload.status_id
     if status_id is None and getattr(payload, "status", None):
@@ -477,6 +479,7 @@ async def get_animal_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalResponse:
+    """One animal with its live status."""
     result = await get_animal.execute(uow, context.tenant_id, animal_id)
     primary = await uow.attachments.get_primary_for_owner(
         context.tenant_id, OwnerType.ANIMAL, animal_id
@@ -555,6 +558,7 @@ async def update_animal_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalResponse:
+    """Edit an animal (ADMIN, MANAGER). `version` must be the current one."""
     # Try to resolve legacy status string to status_id if provided
     status_id = payload.status_id
     if status_id is None and getattr(payload, "status", None):
@@ -680,6 +684,7 @@ async def set_animal_lot(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalResponse:
+    """Move an animal to a lot, or out of any with `lot_id: null` (ADMIN, MANAGER)."""
     from pydantic import BaseModel
 
     class SetLotPayload(BaseModel):
@@ -733,6 +738,7 @@ async def delete_animal_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> Response:
+    """Delete an animal (ADMIN)."""
     await delete_animal.execute(uow, context.tenant_id, context.role, animal_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -748,6 +754,7 @@ async def animal_value_for_date(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AnimalValueResponse:
+    """Value of the animal's milk on a day (ADMIN)."""
     if not context.role.can_see_money():
         raise PermissionDenied("Role not allowed to see financial data")
     the_date = DtDate.fromisoformat(date)
@@ -806,6 +813,7 @@ async def presign_photo_upload(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> PresignUploadResponse:
+    """URL to upload a photo of the animal (ADMIN, MANAGER)."""
     if not context.role.can_update():
         raise PermissionDenied("Role not allowed to upload photos")
     import uuid
@@ -837,6 +845,7 @@ async def confirm_photo(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AttachmentResponse:
+    """Attach an uploaded photo to the animal (ADMIN, MANAGER)."""
     from src.domain.models.attachment import Attachment
 
     if not context.role.can_update():
@@ -887,6 +896,7 @@ async def list_photos(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> list[AttachmentResponse]:
+    """Photos of an animal."""
     try:
         svc = request.app.state.storage_service
     except AttributeError as exc:
@@ -920,6 +930,7 @@ async def update_photo(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> AttachmentResponse:
+    """Edit a photo of an animal (ADMIN, MANAGER)."""
     if not context.role.can_update():
         from src.application.errors import PermissionDenied
 
@@ -964,6 +975,7 @@ async def delete_photo(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> Response:
+    """Delete a photo of an animal (ADMIN)."""
     if not context.role.can_delete():
         from src.application.errors import PermissionDenied
 

@@ -93,6 +93,7 @@ async def create_udder_test(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Record an udder test (ADMIN, MANAGER, VETERINARIAN)."""
     if not context.role.can_write_health():
         raise PermissionDenied("Role not allowed to record udder tests")
     if not await uow.animals.get(context.tenant_id, payload.animal_id):
@@ -118,6 +119,7 @@ async def get_udder_test(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """One udder test."""
     test = await uow.udder_tests.get(context.tenant_id, test_id)
     if not test:
         raise NotFound("Udder test not found")
@@ -131,6 +133,7 @@ async def update_udder_test(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit an udder test (ADMIN, MANAGER, VETERINARIAN)."""
     if not context.role.can_write_health():
         raise PermissionDenied("Role not allowed to edit udder tests")
     test = await uow.udder_tests.get(context.tenant_id, test_id)
@@ -159,6 +162,7 @@ async def delete_udder_test(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete an udder test (ADMIN)."""
     if not context.role.can_delete_health():
         raise PermissionDenied("Role not allowed to delete udder tests")
     test = await uow.udder_tests.get(context.tenant_id, test_id)
@@ -176,6 +180,7 @@ async def list_animal_udder_tests(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Udder tests of an animal."""
     if not await uow.animals.get(context.tenant_id, animal_id):
         raise NotFound("Animal not found")
     tests = await uow.udder_tests.list(context.tenant_id, animal_ids=[animal_id])

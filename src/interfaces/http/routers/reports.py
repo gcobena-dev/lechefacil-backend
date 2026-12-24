@@ -174,7 +174,7 @@ async def generate_production_report(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReportResponse:
-    """Generate production report"""
+    """Production report (not for vets; amounts only for ADMIN)."""
     if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to generate reports")
 
@@ -223,7 +223,7 @@ async def generate_financial_report(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReportResponse:
-    """Generate financial report"""
+    """Financial report (ADMIN)."""
     if not context.role.can_see_money():
         raise PermissionDenied("Role not allowed to see financial data")
     if not context.role.can_read():
@@ -262,7 +262,7 @@ async def generate_animals_report(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReportResponse:
-    """Generate animals report"""
+    """Animals report (not for vets)."""
     if not context.role.can_see_farm_reports():
         raise PermissionDenied("Role not allowed to generate reports")
     # Validate date range
@@ -296,7 +296,8 @@ async def generate_health_report(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ) -> ReportResponse:
-    """Health events of the range by type, active withdrawals, udder and protocols due."""
+    """Health events of the range by type, active withdrawals, udder and protocols due
+    (all roles; costs not for WORKER)."""
     if not context.role.can_read():
         raise PermissionDenied("Role not allowed to generate reports")
     from datetime import timedelta
@@ -435,7 +436,7 @@ async def get_beef_report(
     uow=Depends(get_uow),
 ) -> dict:
     """Carne: the herd's value today and the result of the animals sold in the
-    range, per animal and per lot (ADMIN, MANAGER; see application.services.beef)."""
+    range, per animal and per lot (ADMIN; see application.services.beef)."""
     from dataclasses import asdict
 
     from src.application.services.beef import profitability, value_herd

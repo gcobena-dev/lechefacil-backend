@@ -31,6 +31,7 @@ async def add_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Add a batch of straws (ADMIN, MANAGER). The cost is ignored unless ADMIN sends it."""
     if not context.role.can_manage_sires():
         raise PermissionDenied("Role not allowed to manage sires or semen stock")
     input_data = add_semen_stock.AddSemenStockInput(
@@ -60,6 +61,7 @@ async def list_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Semen batches with their bull. `cost_per_straw` is null except for ADMIN."""
     result = await list_semen_stock.execute(
         uow,
         context.tenant_id,
@@ -85,6 +87,7 @@ async def autocomplete_values_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Suppliers, batches, tanks and canisters already used, to suggest in the form."""
     return await uow.semen_inventory.get_autocomplete_values(context.tenant_id)
 
 
@@ -94,6 +97,7 @@ async def get_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """One semen batch. `cost_per_straw` is null except for ADMIN."""
     stock = await uow.semen_inventory.get(context.tenant_id, stock_id)
     if not stock:
         raise HTTPException(status_code=404, detail="Semen stock not found")
@@ -108,6 +112,7 @@ async def update_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a batch (ADMIN, MANAGER). The cost only changes when ADMIN sends it."""
     if not context.role.can_manage_sires():
         raise PermissionDenied("Role not allowed to manage sires or semen stock")
     changes = payload.model_dump(exclude_unset=True)
@@ -129,6 +134,7 @@ async def delete_semen_stock_endpoint(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Delete a batch (ADMIN)."""
     if not context.role.can_delete():
         raise PermissionDenied("Only admins can delete sires or semen stock")
     await update_semen_stock.delete(uow, context.tenant_id, stock_id)

@@ -26,6 +26,7 @@ async def list_prices(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Milk prices (ADMIN)."""
     if not context.role.can_see_money():
         raise PermissionDenied("Role not allowed to see milk prices")
     buyer_uuid = None
@@ -43,6 +44,7 @@ async def list_prices(
 async def create_price(
     payload: MilkPriceCreate, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Set the price of a day, general or for one buyer (ADMIN)."""
     if not context.role.can_manage_prices():
         raise PermissionDenied("Role not allowed to create prices")
     # Enforce buyer_id present (schema already requires it, but double-check for clarity)
@@ -109,6 +111,7 @@ async def update_price(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a milk price (ADMIN)."""
     if not context.role.can_manage_prices():
         raise PermissionDenied("Role not allowed to update prices")
     from uuid import UUID
@@ -159,6 +162,7 @@ async def update_price(
 async def delete_price(
     price_id: str, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Delete a milk price (ADMIN)."""
     if not context.role.can_manage_prices():
         raise PermissionDenied("Role not allowed to delete prices")
     from uuid import UUID

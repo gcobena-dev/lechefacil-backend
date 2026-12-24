@@ -34,6 +34,7 @@ async def list_protocols(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Vaccine and treatment protocols of the farm."""
     return await uow.health_protocols.list(
         context.tenant_id, active=None if include_inactive else True
     )
@@ -76,6 +77,7 @@ async def create_protocol(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Create a protocol (ADMIN, MANAGER, VETERINARIAN)."""
     if not context.role.can_write_health():
         raise PermissionDenied("Role not allowed to manage health protocols")
     await _check_lot(uow, context.tenant_id, payload.lot_id)
@@ -92,6 +94,7 @@ async def get_protocol(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """One protocol."""
     protocol = await uow.health_protocols.get(context.tenant_id, protocol_id)
     if not protocol:
         raise NotFound("Health protocol not found")
@@ -105,6 +108,7 @@ async def update_protocol(
     context: AuthContext = Depends(get_auth_context),
     uow=Depends(get_uow),
 ):
+    """Edit a protocol (ADMIN, MANAGER, VETERINARIAN)."""
     if not context.role.can_write_health():
         raise PermissionDenied("Role not allowed to manage health protocols")
     protocol = await uow.health_protocols.get(context.tenant_id, protocol_id)

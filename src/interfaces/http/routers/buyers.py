@@ -40,6 +40,7 @@ async def list_buyers(
 async def create_buyer(
     payload: BuyerCreate, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Create a buyer or supplier (ADMIN)."""
     if not context.role.can_manage_prices():
         raise PermissionDenied("Role not allowed to create buyers")
     buyer = Buyer.create(

@@ -65,6 +65,7 @@ def _check(context: AuthContext) -> None:
 
 @router.get("", response_model=list[PriceOut])
 async def list_prices(context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)):
+    """Reference prices of live animals (ADMIN)."""
     _check(context)
     return [_out(p) for p in await uow.livestock_prices.list(context.tenant_id)]
 
@@ -73,6 +74,7 @@ async def list_prices(context: AuthContext = Depends(get_auth_context), uow=Depe
 async def create_price(
     payload: PriceIn, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Add a reference price (ADMIN)."""
     _check(context)
     p = await uow.livestock_prices.add(
         LivestockPrice.create(
@@ -93,6 +95,7 @@ async def create_price(
 async def delete_price(
     price_id: UUID, context: AuthContext = Depends(get_auth_context), uow=Depends(get_uow)
 ):
+    """Delete a reference price (ADMIN)."""
     _check(context)
     if not await uow.livestock_prices.delete(context.tenant_id, price_id):
         raise NotFound("Price not found")
